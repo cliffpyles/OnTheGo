@@ -75,13 +75,35 @@ export function splitSelectors(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Approximate specificity [ids, classes, types] of one complex selector. */
+const SELECTOR_LIST_PSEUDO = /:(is|not|has|where|matches|-webkit-any|-moz-any)\(/;
+
+/**
+ * Approximate specificity [ids, classes, types] of one complex selector.
+ * :is(), :not(), and :has() count their most specific argument; :where() counts nothing.
+ */
 export function specificity(selector: string): Specificity {
   let s = selector.replace(/\\./g, 'x').replace(/"[^"]*"|'[^']*'/g, '""');
-  s = s.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '');
-  s = s.replace(/:(?:is|not|has|matches|-webkit-any|-moz-any)\(/g, ' (');
+  let a = 0;
   let b = 0;
   let c = 0;
+  for (let m = SELECTOR_LIST_PSEUDO.exec(s); m; m = SELECTOR_LIST_PSEUDO.exec(s)) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let end = start;
+    for (; end < s.length && depth; end++) {
+      if (s[end] === '(') depth++;
+      else if (s[end] === ')') depth--;
+    }
+    if (m[1] !== 'where') {
+      const inner = s.slice(start, depth ? end : end - 1);
+      const best = splitSelectors(inner).map(specificity).reduce<Specificity>(
+        (top, spec) => (compareSpecificity(spec, top) > 0 ? spec : top), [0, 0, 0]);
+      a += best[0];
+      b += best[1];
+      c += best[2];
+    }
+    s = s.slice(0, m.index) + ' ' + s.slice(end);
+  }
   s = s.replace(/\[[^\]]*\]/g, () => {
     b++;
     return ' ';
@@ -94,7 +116,7 @@ export function specificity(selector: string): Specificity {
     c++;
     return ' ';
   });
-  const a = (s.match(/#[\w-]+/g) || []).length;
+  a += (s.match(/#[\w-]+/g) || []).length;
   s = s.replace(/#[\w-]+/g, ' ');
   b += (s.match(/\.[\w-]+/g) || []).length;
   s = s.replace(/\.[\w-]+/g, ' ');

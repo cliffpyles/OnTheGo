@@ -84,6 +84,21 @@ describe('specificity', () => {
   });
 });
 
+describe('specificity of :is(), :not(), and :has()', () => {
+  it.each([
+    [':is(#x, .y)', [1, 0, 0]],
+    [':not(.a, #b)', [1, 0, 0]],
+    [':has(> img.big)', [0, 1, 1]],
+    [':is(:not(#a), .b) p', [1, 0, 1]],
+    ['li:is(.a, .b, .c)', [0, 1, 1]],
+    [':where(:is(#x)) p', [0, 0, 1]],
+    [':is()', [0, 0, 0]],
+    [':is(.a', [0, 1, 0]]
+  ] as const)('%s counts its most specific argument: %j', (selector, expected) => {
+    expect(specificity(selector)).toEqual(expected);
+  });
+});
+
 describe('compareSpecificity', () => {
   it('compares ids, then classes, then types', () => {
     expect(compareSpecificity([1, 0, 0], [0, 9, 9])).toBeGreaterThan(0);
