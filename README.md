@@ -16,6 +16,7 @@ OnTheGo has no dependencies and needs no build step. Each file is a plain script
 Tools available now:
 
 - **console** shows captured `console.*` output, uncaught errors, unhandled promise rejections, and failed resource loads. That includes everything that happened before the tool files loaded. It also has a JavaScript prompt that runs code in the page.
+- **elements** shows the DOM as a tree. You can pick an element by tapping it on the page, then see its matched CSS rules, computed styles, box model, and attributes. You can edit its inline style, attributes, and text.
 
 ## Using it
 
@@ -44,7 +45,7 @@ Put parameters on the bootstrap script's URL. To override one from the page's ow
 
 | Parameter | Example | Effect |
 | --- | --- | --- |
-| `tools` | `tools=console` | Tools to load, in tab order. Default: `console`. |
+| `tools` | `tools=console,elements` | Tools to load, in tab order. Default: `console`. |
 | `open` | `open=1`, `open=console` | Opens the panel at startup, optionally on a given tool. |
 | `launcher` | `launcher=hidden` | Hides the floating button. Open the panel with `OnTheGo.ui.open()` or `?otg.open=1`. |
 | `base` | `base=https://…/onthego/` | Base URL for the other files. |
@@ -57,6 +58,12 @@ A note on CodePen: pens run inside an iframe, and the editor and full-page views
 - Tap the floating button to open the panel, and drag the button to move it. A red badge counts errors that arrived while the panel was closed.
 - Drag the handle at the top of the panel to resize it. The panel stays above the on-screen keyboard.
 - Console: filter by level or text, tap objects to expand them, and tap `(…)` to run a getter. Type JavaScript at the bottom and tap **Run**, or press Enter. Enter inserts a newline while brackets are still open. Up and Down arrows on a hardware keyboard step through history. Top-level `await` works. Curly quotes and dashes from iOS smart punctuation are repaired when they cause a syntax error.
+
+- Elements: tap **Pick**, then tap something on the page. The panel steps aside while you pick, and you can drag your finger to move the highlight before lifting it. The tap doesn't reach the page's own handlers. In the tree, tap a row to select it and tap the arrow to expand it. The breadcrumb selects ancestors. **Show** scrolls the page so the element sits in the area above the panel, and **$0** logs the element to the console. The selected element is always available as `$0` at the console prompt. Elements logged in the console have a ⌖ button that opens them here.
+  - **Styles** lists the rules that match, ordered by specificity and then source order, and strikes through declarations that lose the cascade. The ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets that are served without CORS can't be read, and the panel says how many it skipped.
+  - **Computed** shows common properties first. Filter or tap **Show all** for the rest.
+  - **Box** shows margin, border, padding, and content sizes, plus position and layout facts.
+  - **Attributes** lets you edit, add, and remove attributes, and edit text when the element only contains text.
 
 The panel's size, launcher position, last tab, and console history are saved in `localStorage` under keys that start with `onthego:`.
 
@@ -100,6 +107,8 @@ Save it as `tools/example.js` and add it to the `tools` parameter. The tool rend
 | `ctx.ui.inspect(value, { raw, expand })` | Expandable, DevTools-style rendering of any value. |
 | `ctx.ui.addStyle(css, key)` | Adds a stylesheet to the shadow root once per key. |
 | `ctx.ui.isOwn(node)` | True for OnTheGo's own elements, so inspectors can skip them. |
+| `ctx.ui.addLayer()` | A full-viewport layer above the page and below the panel, for overlays. It ignores pointer events; children can opt back in. |
+| `ctx.ui.visibleArea()` | `{ top, bottom }` of the viewport area the panel doesn't cover. |
 | `ctx.ui.open(id)`, `close()`, `toggle()`, `select(id)`, `isOpen()` | Panel control. |
 
 The same API is available on `window.OnTheGo` (`OnTheGo.capture`, `OnTheGo.ui`, and so on).
@@ -117,3 +126,12 @@ python3 -m http.server 8000
 - `let` and `const` declarations typed at the prompt don't persist between runs. Use `var` or assign to `window`. This happens because the prompt evaluates each entry separately.
 - Wrapping `console` makes the browser's own DevTools, if attached, show OnTheGo's file as the source of console calls.
 - Records are kept in a buffer of the most recent 1000.
+- Elements tools can't pick elements inside cross-origin iframes or closed shadow roots.
+- Selecting an element sets the global `window.$0`.
+
+## Events tools use
+
+| Event | Sent by | Meaning |
+| --- | --- | --- |
+| `ui:open`, `ui:close` | wrapper | The panel opened or closed. Data: `{ tool }`. |
+| `elements:select` | any tool | Show the given element in the Elements tool and open it. |
