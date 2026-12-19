@@ -28,6 +28,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
 - **Elements**: a DOM tree, tap-to-pick, matched CSS rules, computed styles, the box model, and editable attributes.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
+- **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
 - **Isolated**: the panel renders in a Shadow DOM, so page CSS doesn't affect it and its CSS doesn't affect the page.
@@ -193,6 +194,17 @@ Lists requests made with `fetch` and `XMLHttpRequest`, including those made befo
 
 Requests are captured only when `network` is one of the tools you choose. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
 
+### Storage
+
+Lists and edits the page's **Local** storage, **Session** storage, and **Cookies**.
+
+- Each row shows the key, its size in characters, and the start of the value. Filter by key or value.
+- Tap an item to see its value. JSON values are shown as an expandable tree, with a **Raw** view. Edit the value or the key and tap **Save**, or tap **Delete**.
+- **Add** creates an item. **Clear** removes every item in the current area after a second tap.
+- The list re-reads storage every second while the tab is open, so it follows changes the page makes.
+
+OnTheGo keeps its own settings in local storage under keys that start with `onthego:`. They're left out of the list and kept when you clear; the summary says how many are hidden.
+
 ## Writing a tool
 
 A tool is a single classic script that registers itself with `OnTheGo.register`:
@@ -254,6 +266,7 @@ OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on
 
 - **Console:** `let` and `const` typed at the prompt don't carry over to the next entry, because each entry is evaluated separately; use `var` or assign to `window`. If the browser's own DevTools are attached, they show OnTheGo's file as the source of console calls. The most recent 1000 records are kept.
 - **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read. Selecting an element sets the global `window.$0`.
+- **Storage:** IndexedDB and the Cache API aren't shown. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
 - **Network:** only `fetch` and `XMLHttpRequest` are captured, not images, scripts, stylesheets, WebSockets, `sendBeacon`, or requests made by service workers. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 300 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
 
 ## Contributing

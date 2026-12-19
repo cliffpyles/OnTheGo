@@ -68,6 +68,12 @@
       missingFunction();
     }, 300);
 
+    // Something for the Storage tool to show.
+    localStorage.setItem('demo:theme', 'dark');
+    localStorage.setItem('demo:cart', JSON.stringify({ items: [{ id: 1, qty: 2 }], updated: Date.now() }));
+    sessionStorage.setItem('demo:visit', String(Date.now()));
+    document.cookie = 'demo_consent=yes; path=/';
+
     // Requests made before the tools load are captured too.
     fetch('sample.json').then(function (r) { return r.json(); }).then(function (data) { console.log('Loaded sample.json', data); });
     var xhr = new XMLHttpRequest();

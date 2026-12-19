@@ -205,7 +205,7 @@ describe('boot with otg.tools', () => {
       const { win } = fakeWindow({ href: 'https://pen.example/p' + search });
       Object.assign(win, { fetch: vi.fn(), performance });
       const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
-      expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'console', 'elements', 'network']);
+      expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'console', 'elements', 'network', 'storage']);
       expect(api.network).not.toBeNull();
     }
   });

@@ -4,7 +4,7 @@ import type { Config } from '../types.ts';
 export const PARAM_PREFIX = 'otg.';
 
 /** The tools OnTheGo ships, in the order an empty `otg.tools` loads them. */
-export const ALL_TOOLS = ['console', 'elements', 'network'];
+export const ALL_TOOLS = ['console', 'elements', 'network', 'storage'];
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 function absorb(target: Config, params: URLSearchParams): void {
