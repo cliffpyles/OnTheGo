@@ -26,6 +26,7 @@ export const ICON_COPY = '<rect x="9" y="9" width="11" height="11" rx="2"/><path
 export const ICON_LOCATE = '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/>';
 export const ICON_CONSOLE = '<rect x="3" y="4.5" width="18" height="15" rx="2"/><polyline points="7 9.5 10 12 7 14.5"/><line x1="12" y1="15" x2="17" y2="15"/>';
 export const ICON_RUN = '<polygon points="7.5 4.5 19 12 7.5 19.5" fill="currentColor"/>';
+export const ICON_TIMELINE = '<line x1="3.5" y1="6" x2="11" y2="6"/><line x1="7.5" y1="11" x2="16.5" y2="11"/><line x1="12" y1="16" x2="20.5" y2="16"/><line x1="3.5" y1="20.5" x2="20.5" y2="20.5" stroke-width="1.2"/>';
 export const ICON_SEND = '<path d="M4 12l16-8-5.5 16-3-6.5z"/><line x1="11.5" y1="13.5" x2="20" y2="4"/>';
 
 /** An <svg> for one of the icons above. */

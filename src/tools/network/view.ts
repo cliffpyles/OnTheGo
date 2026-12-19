@@ -5,10 +5,15 @@ import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed
 import { editForm, replayProblem, requestOf, sendRequest, type ReplayRequest } from './replay.ts';
 import { createSocketDetail, type SocketDetail } from './socket-view.ts';
 import { CSS } from './styles.ts';
+import { createTimeline, fullRange, overlaps, type Marker, type Range, type Span } from './timeline.ts';
+import type { NetworkPreservation } from './preserve.ts';
+import { ICON_BACK, ICON_CLEAR, ICON_EDIT, ICON_PRESERVE, ICON_REPLAY, ICON_TIMELINE, iconButton, setPressed } from '../../shared/icons.ts';
 
 export const MAX_ROWS = 500;
 /** How often an open connection's page redraws as messages arrive, in ms. */
 export const SOCKET_REDRAW = 150;
+/** How often the timeline moves on while requests are pending or connections are open, in ms. */
+export const TIMELINE_TICK = 500;
 export const KINDS = [
   { id: 'all', label: 'All' },
   { id: 'fetch', label: 'Fetch/XHR' },
@@ -55,6 +60,43 @@ const PLAIN_INPUT = { autocapitalize: 'off', autocorrect: 'off', autocomplete: '
 export interface NetworkViewOptions {
   /** The fetch used to replay requests; by default the page's (so replays are logged). */
   fetch?: () => typeof fetch;
+  /** Preserve log: requests kept from earlier pages, and the switch. */
+  preservation?: NetworkPreservation;
+  /** performance.timeOrigin of this page, to place preserved requests on its clock. */
+  timeOrigin?: number;
+  /** performance.now(), replaceable in tests. */
+  now?: () => number;
+}
+
+/** Where a request sits on this page's clock, for the timeline and the row bars. */
+export function spanOf(entry: NetworkEntry, now: number): Span {
+  return {
+    start: entry.start,
+    headers: entry.headersAt,
+    end: Math.max(entry.start, entry.endAt ?? now),
+    category: categoryOf(entry),
+    failed: isFailed(entry)
+  };
+}
+
+/** A copy of a request from an earlier page, with its times moved onto this page's clock. */
+export function shiftEntry(entry: NetworkEntry, id: number, offset: number): NetworkEntry {
+  const move = (t: number | undefined) => (t === undefined ? undefined : t + offset);
+  return { ...entry, id, start: entry.start + offset, headersAt: move(entry.headersAt), endAt: move(entry.endAt) };
+}
+
+/** DOMContentLoaded and load, as markers on the timeline. */
+export function pageMarkers(perf: Performance | undefined): Marker[] {
+  try {
+    const nav = perf?.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (!nav) return [];
+    const out: Marker[] = [];
+    if (nav.domContentLoadedEventEnd > 0) out.push({ time: nav.domContentLoadedEventEnd, color: '#3b82f6', label: 'DOMContentLoaded' });
+    if (nav.loadEventEnd > 0) out.push({ time: nav.loadEventEnd, color: '#e5484d', label: 'Load' });
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /** Builds the network UI into container and renders requests as they are logged. */
@@ -65,7 +107,8 @@ export function createNetworkView(
   options: NetworkViewOptions = {}
 ): NetworkView {
   const getFetch = options.fetch ?? (() => window.fetch.bind(window));
-  const { ui } = ctx;
+  const now = options.now ?? (() => performance.now());
+  const { ui, settings } = ctx;
   ui.addStyle(CSS, 'tool:network');
   const root = h('div', { class: 'net' });
   container.appendChild(root);
@@ -88,6 +131,11 @@ export function createNetworkView(
   const rows = new Map<number, HTMLElement>();
   const entries = new Map<number, NetworkEntry>();
   const rawBodies = new Set<string>();
+  let range: Range | null = null;
+  let full: Range = fullRange([]);
+  let frame = 0;
+  let tickTimer = 0;
+  const preservation = options.preservation;
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -110,12 +158,39 @@ export function createNetworkView(
       }
     }, entry.label)
   );
-  const clear = h('button', { class: 'net-btn net-clear', type: 'button', onclick: () => clearAll() }, 'Clear');
-  const toolbar = h('div', { class: 'net-toolbar' }, [filterInput, ...chips, clear]);
-  const summary = h('div', { class: 'net-summary', role: 'status' });
+  const clear = iconButton(ICON_CLEAR, 'Clear requests', { className: 'net-clear', onClick: () => clearAll() });
+  const preserve = preservation
+    ? iconButton(ICON_PRESERVE, 'Preserve log: keep requests when the page reloads or navigates', {
+        className: 'net-preserve', pressed: preservation.enabled(),
+        onClick: () => {
+          preservation.setEnabled(!preservation.enabled());
+          setPressed(preserve as HTMLElement, preservation.enabled());
+        }
+      })
+    : null;
+  let showTimeline = settings.get<boolean>('timeline', true) !== false;
+  const timelineToggle = iconButton(ICON_TIMELINE, 'Show the timeline', {
+    className: 'net-timeline-toggle', pressed: showTimeline,
+    onClick: () => {
+      showTimeline = !showTimeline;
+      settings.set('timeline', showTimeline);
+      setPressed(timelineToggle, showTimeline);
+      timeline.root.hidden = !showTimeline;
+      if (!showTimeline) setRange(null);
+      scheduleTimeline();
+    }
+  });
+  const toolbar = h('div', { class: 'net-toolbar' }, [clear, preserve, timelineToggle, h('span', { class: 'otg-sep' }), filterInput, ...chips]);
+  const timeline = createTimeline({ onRange: (next) => setRange(next) });
+  timeline.root.hidden = !showTimeline;
+  const summaryText = span('net-summary-text', '');
+  const rangeText = span('net-range-text', '');
+  const clearRange = iconButton(ICON_CLEAR, 'Show all times', { className: 'net-range-clear', onClick: () => setRange(null) });
+  clearRange.hidden = true;
+  const summary = h('div', { class: 'net-summary', role: 'status' }, [summaryText, rangeText, clearRange]);
   const empty = h('div', { class: 'net-empty' }, 'No requests yet. Requests and the files the page loads show up here.');
   const list = h('div', { class: 'net-list' }, [empty]);
-  const listView = h('div', { class: 'net', 'data-view': 'list' }, [toolbar, summary, list]);
+  const listView = h('div', { class: 'net', 'data-view': 'list' }, [toolbar, timeline.root, summary, list]);
   const detail = h('div', { class: 'net-detail', 'data-view': 'detail', hidden: true });
   root.append(listView, detail);
 
@@ -130,6 +205,66 @@ export function createNetworkView(
 
   function matches(entry: NetworkEntry): boolean {
     if (kind === 'failed' ? !isFailed(entry) : kind !== 'all' && categoryOf(entry) !== kind) return false;
+    if (range && !overlaps(spanOf(entry, now()), range)) return false;
+    return !text || entry.url.toLowerCase().includes(text);
+  }
+
+  function setRange(next: Range | null): void {
+    range = next;
+    if (timeline.range() !== next) timeline.setRange(next);
+    applyFilters();
+    scheduleTimeline();
+  }
+
+  /** Positions a row's waterfall bar on the shared axis (set on the list as --t0 and --span). */
+  function setRowTiming(row: HTMLElement, entry: NetworkEntry): void {
+    const item = spanOf(entry, now());
+    const headers = Math.min(Math.max(item.headers ?? item.start, item.start), item.end);
+    row.style.setProperty('--s', String(item.start));
+    row.style.setProperty('--e', String(item.end));
+    row.style.setProperty('--w', (item.end > item.start ? ((headers - item.start) / (item.end - item.start)) * 100 : 0) + '%');
+  }
+
+  function scheduleTimeline(): void {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      drawTimeline();
+    });
+  }
+
+  function drawTimeline(): void {
+    const time = now();
+    const all = Array.from(entries.values());
+    full = fullRange(all.map((entry) => spanOf(entry, time)));
+    const shown = range ?? full;
+    list.style.setProperty('--t0', String(shown.start));
+    list.style.setProperty('--span', String(Math.max(1, shown.end - shown.start)));
+    let live = false;
+    for (const entry of all) {
+      if (entry.endAt !== undefined) continue;
+      live = true;
+      const row = rows.get(entry.id);
+      if (row) setRowTiming(row, entry);
+    }
+    if (showTimeline && !timeline.root.hidden) {
+      timeline.draw(all.filter(matchesIgnoringRange).map((entry) => spanOf(entry, time)), full, pageMarkers(performance));
+    }
+    rangeText.textContent = range ? ' · ' + formatDuration(range.start) + ' – ' + formatDuration(range.end) : '';
+    clearRange.hidden = !range;
+    if (live && !tickTimer) {
+      tickTimer = window.setInterval(() => {
+        if (Array.from(entries.values()).some((entry) => entry.endAt === undefined)) scheduleTimeline();
+        else {
+          window.clearInterval(tickTimer);
+          tickTimer = 0;
+        }
+      }, TIMELINE_TICK);
+    }
+  }
+
+  function matchesIgnoringRange(entry: NetworkEntry): boolean {
+    if (kind === 'failed' ? !isFailed(entry) : kind !== 'all' && categoryOf(entry) !== kind) return false;
     return !text || entry.url.toLowerCase().includes(text);
   }
 
@@ -143,15 +278,20 @@ export function createNetworkView(
   function buildRow(entry: NetworkEntry): HTMLElement {
     const { name, location } = splitUrl(entry.url);
     const state = isFailed(entry) ? 'failed' : entry.state === 'pending' ? 'pending' : 'done';
-    const row = h('div', { class: 'net-row ' + state, 'data-id': String(entry.id), role: 'button', tabindex: '0' }, [
+    const row = h('div', {
+      class: 'net-row ' + state + ' cat-' + categoryOf(entry) + (entry.id < 0 ? ' preserved' : ''),
+      'data-id': String(entry.id), role: 'button', tabindex: '0'
+    }, [
       span('net-status', statusLabel(entry)),
       span('net-method', entry.method),
       span('net-name', name),
       span('net-time', formatDuration(durationOf(entry))),
       span('net-loc', location),
-      span('net-size', sizeLabel(entry) + typeLabel(entry))
+      span('net-size', sizeLabel(entry) + typeLabel(entry)),
+      h('div', { class: 'net-wf', 'aria-hidden': 'true' }, [h('div', { class: 'net-wf-bar' })])
     ]);
     row.title = entry.url;
+    setRowTiming(row, entry);
     row.classList.toggle('filtered', !matches(entry));
     return row;
   }
@@ -160,6 +300,7 @@ export function createNetworkView(
   function insertRow(row: HTMLElement, entry: NetworkEntry): void {
     let before: Element | null = null;
     for (let other = list.lastElementChild; other?.classList.contains('net-row'); other = other.previousElementSibling) {
+      if ((other as HTMLElement).dataset.id?.startsWith('-') && entry.id > 0) break;
       if ((entries.get(Number((other as HTMLElement).dataset.id)) as NetworkEntry).start <= entry.start) break;
       before = other;
     }
@@ -186,6 +327,7 @@ export function createNetworkView(
     }
     empty.remove();
     updateSummary();
+    scheduleTimeline();
     if (openId === entry.id && !editing) {
       if (socketDetail?.id === entry.id) scheduleSocketUpdate();
       else renderDetail(entry);
@@ -202,7 +344,7 @@ export function createNetworkView(
     const shown = all.filter(matches);
     const bytes = shown.reduce((sum, entry) => sum + (entry.responseBody?.size ?? 0), 0);
     const pending = shown.filter((entry) => entry.state === 'pending').length;
-    summary.textContent =
+    summaryText.textContent =
       (shown.length === all.length ? `${all.length}` : `${shown.length} of ${all.length}`) +
       ` request${all.length === 1 ? '' : 's'} · ${formatBytes(bytes)}` + (pending ? ` · ${pending} pending` : '');
   }
@@ -210,11 +352,46 @@ export function createNetworkView(
   function clearAll(): void {
     const all = requests.entries();
     clearedThrough = all.length ? (all[all.length - 1] as NetworkEntry).id : clearedThrough;
+    preservation?.clear(clearedThrough);
     for (const row of rows.values()) row.remove();
+    for (const line of Array.from(list.querySelectorAll('.net-nav'))) line.remove();
     rows.clear();
     entries.clear();
     list.appendChild(empty);
+    setRange(null);
     updateSummary();
+  }
+
+  /** A "Navigated to" line between pages when Preserve log is on. */
+  function navigationLine(url: string, time: number): HTMLElement {
+    return h('div', { class: 'net-nav' }, [
+      span('net-nav-icon', '↻'),
+      span('net-nav-text', 'Navigated to ' + url),
+      span('net-nav-time', new Date(time).toLocaleTimeString())
+    ]);
+  }
+
+  /** Requests kept from earlier pages go first, each page after its own line. */
+  function renderPreserved(): void {
+    const items = preservation?.previous() ?? [];
+    if (!items.length) return;
+    const origin = options.timeOrigin ?? performance.timeOrigin;
+    let offset = 0;
+    let id = 0;
+    for (const item of items) {
+      if (item.kind === 'page') {
+        offset = item.timeOrigin - origin;
+        list.appendChild(navigationLine(item.url, item.time));
+        continue;
+      }
+      const entry = shiftEntry(item.entry, --id, offset);
+      const row = buildRow(entry);
+      list.appendChild(row);
+      rows.set(entry.id, row);
+      entries.set(entry.id, entry);
+    }
+    list.appendChild(navigationLine(window.location.href, Math.round(origin)));
+    empty.remove();
   }
 
   // ---------------------------------------------------------------------------
@@ -324,11 +501,11 @@ export function createNetworkView(
 
   function replayActions(entry: NetworkEntry): HTMLElement {
     const problem = replayProblem(entry);
-    const again = h('button', { class: 'net-btn net-primary net-replay', type: 'button', onclick: () => replay(requestOf(entry)) }, 'Replay') as HTMLButtonElement;
+    const again = iconButton(ICON_REPLAY, 'Replay the request', { className: 'net-replay otg-ib-primary', text: 'Replay', onClick: () => replay(requestOf(entry)) });
     again.disabled = !!problem;
-    const edit = h('button', {
-      class: 'net-btn net-edit-btn', type: 'button',
-      onclick: () => {
+    const edit = iconButton(ICON_EDIT, 'Edit and resend', {
+      className: 'net-edit-btn', text: 'Edit and resend',
+      onClick: () => {
         editing = true;
         detail.textContent = '';
         detail.appendChild(h('div', { class: 'net-detail-head' }, [
@@ -344,7 +521,7 @@ export function createNetworkView(
         }));
         detail.scrollTop = 0;
       }
-    }, 'Edit and resend');
+    });
     return h('div', { class: 'net-actions' }, [again, edit, problem ? h('div', { class: 'net-note net-replay-note' }, problem) : null]);
   }
 
@@ -362,7 +539,7 @@ export function createNetworkView(
     const scroll = detail.scrollTop;
     detail.textContent = '';
     socketDetail = null;
-    const back = h('button', { class: 'net-btn net-back', type: 'button', onclick: () => showList() }, '‹ Requests');
+    const back = iconButton(ICON_BACK, 'Back to the requests', { className: 'net-back', onClick: () => showList() });
     detail.appendChild(h('div', { class: 'net-detail-head' }, [
       back,
       h('span', { class: 'net-detail-title' }, entry.method + ' ' + splitUrl(entry.url).name)
@@ -423,8 +600,10 @@ export function createNetworkView(
     listView.hidden = false;
   }
 
+  renderPreserved();
   for (const entry of requests.entries()) render(entry);
   updateSummary();
+  scheduleTimeline();
   const unsubscribe: Unsubscribe = requests.subscribe(render);
 
   return {
@@ -433,6 +612,8 @@ export function createNetworkView(
     destroy() {
       unsubscribe();
       window.clearTimeout(socketTimer);
+      window.clearInterval(tickTimer);
+      cancelAnimationFrame(frame);
     }
   };
 }

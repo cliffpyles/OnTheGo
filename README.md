@@ -175,7 +175,7 @@ Shows everything the page logs, including what happened before the panel loaded.
 - Type JavaScript at the bottom and tap **Run** or press Enter. Enter adds a newline while brackets are still open, and top-level `await` works. Up and Down on a hardware keyboard step through history.
 - Curly quotes and dashes from iOS smart punctuation are repaired when they cause a syntax error.
 - Elements logged to the console have a ⌖ button that opens them in the Elements tool.
-- Turn on **Preserve log** to keep messages when the page reloads or navigates within the tab. Each page starts with a "Navigated to" line, and `console.clear()` is ignored while it is on. Objects from earlier pages are copies, so they can't be expanded further than a few levels, and functions and elements show as text.
+- Turn on **Preserve log** (the pin in the toolbar) to keep messages when the page reloads or navigates within the tab. Each page starts with a "Navigated to" line, and `console.clear()` is ignored while it is on. Objects from earlier pages are copies, so they can't be expanded further than a few levels, and functions and elements show as text.
 
 ### Elements
 
@@ -194,8 +194,10 @@ Inspect and edit the page's DOM.
 
 Lists requests made with `fetch` and `XMLHttpRequest`, WebSocket and EventSource connections, and every file the page loads (the document, scripts, stylesheets, images, fonts, media, and frames), including those from before the panel loaded.
 
-- Each row shows status, method, name, time, size, and type, in the order the requests started. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted, and files served from the browser cache say so.
+- The **timeline** above the list draws every request as a bar on a shared time axis (lighter while waiting for the server, solid while downloading), with lines for `DOMContentLoaded` and `load`. Drag across it to show only the requests in that time range; drag inside the range to move it, drag its edges to resize it, and tap outside it (or the × in the summary) to show everything again. The timeline button in the toolbar hides it.
+- Each row shows status, method, name, time, size, and type, in the order the requests started, with a small bar showing when it ran on the same axis. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted, and files served from the browser cache say so.
 - Filter by type (**Fetch/XHR**, **Doc**, **JS**, **CSS**, **Img**, **Font**, **Media**, **WS** for WebSocket and EventSource, **Other**), show only **Failed** requests, or filter by URL.
+- **Preserve log** (the pin in the toolbar) keeps requests when the page reloads or navigates in the same tab. Requests from earlier pages are listed first, each page after a "Navigated to" line, and they're placed before the current page on the timeline. Up to 300 requests are kept, with bodies cut to 16 KB.
 - Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
 - **Replay** sends a request again with the same method, headers, and body, and **Edit and resend** lets you change any of them first. Replays go through the page's `fetch`, so they show up in the list like any other request.
 - Tap a WebSocket or EventSource connection to see its messages as they arrive, sent (↑) and received (↓), with EventSource event names and ids. Tap a long message to expand it. While a WebSocket is open you can send it a message or close it. The most recent 500 messages per connection, and the first 32 KB of each, are kept; binary messages show their type and size.

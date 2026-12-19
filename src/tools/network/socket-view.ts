@@ -1,5 +1,6 @@
 /** The detail page of a WebSocket or EventSource connection: its messages, and controls while it is open. */
 import { h, span } from '../../shared/dom.ts';
+import { ICON_STOP, iconButton } from '../../shared/icons.ts';
 import type { NetworkEntry, SocketInfo, SocketMessage } from '../../types.ts';
 import { clockTime, formatBytes } from './format.ts';
 
@@ -60,7 +61,7 @@ export function createSocketDetail(entry: NetworkEntry, options: SocketDetailOpt
   }) as HTMLInputElement;
   const send = h('button', { class: 'net-btn net-primary net-msg-send', type: 'submit' }, 'Send') as HTMLButtonElement;
   const form = h('form', { class: 'net-msg-form' }, [input, send]);
-  const close = h('button', { class: 'net-btn net-socket-close', type: 'button' }, 'Close connection') as HTMLButtonElement;
+  const close = iconButton(ICON_STOP, 'Close the connection', { className: 'net-socket-close otg-ib-danger', text: 'Close connection' });
   const controls = h('div', { class: 'net-actions net-socket-controls' });
   let current = entry;
 

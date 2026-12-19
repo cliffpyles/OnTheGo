@@ -16,7 +16,70 @@ export const CSS = `
     background: var(--bg); color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 13px;
   }
   .net-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-  .net-summary { flex: none; padding: 4px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--bg3); }
+  .net-toolbar { gap: 4px; padding: 4px 6px; }
+  .net-summary {
+    flex: none; display: flex; align-items: center; min-height: 24px; padding: 2px 10px; font-size: 11px; color: var(--muted);
+    border-bottom: 1px solid var(--bg3);
+  }
+  .net-range-text { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .net-range-clear { height: 22px; min-width: 22px; padding: 0 2px; margin-left: 4px; }
+  .net-range-clear .otg-icon { width: 14px; height: 14px; }
+
+  /* Timeline overview */
+  .net-tl {
+    flex: none; position: relative; height: 64px; border-bottom: 1px solid var(--border); background: var(--bg);
+    touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; overflow: hidden;
+  }
+  .net-tl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .net-tl-labels { position: absolute; left: 0; right: 0; top: 0; height: 16px; pointer-events: none; }
+  .net-tl-label {
+    position: absolute; top: 1px; padding-left: 3px; font-size: 10px; line-height: 14px; color: var(--muted);
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .net-tl-dim { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--bg) 65%, transparent); pointer-events: none; }
+  .net-tl-dim.left { left: 0; }
+  .net-tl-dim.right { right: 0; }
+  .net-tl-sel {
+    position: absolute; top: 0; bottom: 0; pointer-events: none;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
+  }
+  .net-tl-edge {
+    position: absolute; top: 50%; width: 8px; height: 22px; margin-top: -11px; border-radius: 4px; background: var(--accent);
+  }
+  .net-tl-edge.left { left: -5px; }
+  .net-tl-edge.right { right: -5px; }
+
+  /* Each row's bar on the same axis (--t0 and --span on the list, --s, --e and --w on the row) */
+  .net-wf { grid-column: 1 / -1; position: relative; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--bg2); overflow: hidden; }
+  .net-wf-bar {
+    position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px;
+    left: calc((var(--s) - var(--t0)) / var(--span) * 100%);
+    width: calc((var(--e) - var(--s)) / var(--span) * 100%);
+    background: linear-gradient(to right, color-mix(in srgb, var(--wf) 40%, transparent) var(--w), var(--wf) var(--w));
+  }
+  .net-row { --wf: #94a3b8; }
+  .net-row.cat-fetch { --wf: #c99a00; }
+  .net-row.cat-doc { --wf: #3b82f6; }
+  .net-row.cat-js { --wf: #e8912d; }
+  .net-row.cat-css { --wf: #a855f7; }
+  .net-row.cat-img { --wf: #22a06b; }
+  .net-row.cat-font { --wf: #db2777; }
+  .net-row.cat-media { --wf: #0d9488; }
+  .net-row.cat-ws { --wf: #64748b; }
+  .net-row.failed { --wf: #e5484d; }
+  .net-row.pending .net-wf-bar { animation: net-pulse 1.2s ease-in-out infinite; }
+  @keyframes net-pulse { 50% { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .net-row.pending .net-wf-bar { animation: none; } }
+  .net-row.preserved { opacity: .8; }
+
+  .net-nav {
+    display: flex; gap: 6px; align-items: baseline; padding: 6px 10px; border-bottom: 1px solid var(--bg3);
+    background: var(--bg2); color: var(--info-fg); font-size: 11px;
+  }
+  .net-nav-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net-nav-time { flex: none; color: var(--muted); }
+  .net-detail-head .otg-ib { margin: -4px 0; }
   .net-list {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     font-family: var(--mono); font-size: 12px;

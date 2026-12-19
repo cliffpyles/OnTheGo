@@ -1,5 +1,7 @@
 import { BODY_TEXT_LIMIT, createNetworkLog, type NetworkRecorder, type NewEntry } from '../../src/bootstrap/network.ts';
-import { createNetworkView, MAX_ROWS, SOCKET_REDRAW, type NetworkView } from '../../src/tools/network/view.ts';
+import { createNetworkView, MAX_ROWS, pageMarkers, shiftEntry, SOCKET_REDRAW, spanOf, TIMELINE_TICK, type NetworkView, type NetworkViewOptions } from '../../src/tools/network/view.ts';
+import type { NetworkPreservation, PreservedItem } from '../../src/tools/network/preserve.ts';
+import { pointer } from '../helpers/setup-ui.ts';
 import type { NetworkEntry, ResourceTiming, SocketMessage } from '../../src/types.ts';
 import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
 
@@ -15,7 +17,7 @@ interface Harness extends UiHarness {
 
 const views: NetworkView[] = [];
 
-function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRecorder) => void; fetch?: () => typeof fetch } = {}): Harness {
+function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRecorder) => void; fetch?: () => typeof fetch } & Omit<NetworkViewOptions, 'fetch'> = {}): Harness {
   const log = options.log === undefined ? createNetworkLog() : options.log;
   if (log) options.before?.(log);
   const harness = setupUi();
@@ -23,7 +25,9 @@ function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRe
   harness.otg.register({
     id: 'network',
     mount: (container, ctx) => {
-      view = createNetworkView(container, ctx, log, { fetch: options.fetch });
+      view = createNetworkView(container, ctx, log, {
+        fetch: options.fetch, preservation: options.preservation, timeOrigin: options.timeOrigin, now: options.now
+      });
       views.push(view);
     }
   });
@@ -587,3 +591,142 @@ describe('WebSocket and EventSource connections', () => {
     await flush();
   });
 });
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+
+function fakePreservation(items: PreservedItem[], on = true): NetworkPreservation & { cleared: number[] } {
+  let enabled = on;
+  const cleared: number[] = [];
+  return {
+    cleared,
+    enabled: () => enabled,
+    setEnabled: (next) => void (enabled = next),
+    previous: () => items,
+    clear: (through) => void cleared.push(through),
+    save: () => {},
+    discardSaved: () => {}
+  };
+}
+
+describe('timeline', () => {
+  it('filters the list to the range dragged on the timeline, and clears it', async () => {
+    const h = setup({ now: () => 5000 });
+    const early = h.request({ url: 'https://a.example/early', start: 100 });
+    h.log.update(early, done({ headersAt: 150, endAt: 300 }));
+    const late = h.request({ url: 'https://a.example/late', start: 3000 });
+    h.log.update(late, done({ headersAt: 3100, endAt: 3500 }));
+    await nextFrame();
+    const tl = h.$('.net-tl');
+    const box = tl.getBoundingClientRect();
+    const end = 3500 * 1.03;
+    const x = (t: number) => box.left + (t / end) * box.width;
+    pointer(tl, 'pointerdown', x(2000), 30);
+    pointer(tl, 'pointermove', x(2000) + 10, 30);
+    pointer(tl, 'pointermove', x(3400), 30);
+    pointer(tl, 'pointerup', x(3400), 30);
+    expect(h.visibleRows()).toEqual(['late']);
+    await nextFrame();
+    expect(h.$('.net-range-text').textContent).toMatch(/^ · 2\.\d+ s – 3\.\d+ s$/);
+    expect(h.$('.net-range-clear').hidden).toBe(false);
+    expect(h.$('.net-summary').textContent).toContain('1 of 2 requests');
+    h.$('.net-range-clear').click();
+    expect(h.visibleRows()).toEqual(['early', 'late']);
+    await nextFrame();
+    expect(h.$('.net-range-clear').hidden).toBe(true);
+  });
+
+  it('places each row on the shared axis, and moves pending rows on as time passes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let time = 2000;
+    const h = setup({ now: () => time });
+    const pending = h.request({ url: 'https://a.example/slow', start: 1000 });
+    await nextFrame();
+    const row = h.$(`.net-row[data-id="${pending.id}"]`);
+    expect([row.style.getPropertyValue('--s'), row.style.getPropertyValue('--e')]).toEqual(['1000', '2000']);
+    const list = h.$('.net-list');
+    expect(list.style.getPropertyValue('--t0')).toBe('0');
+    expect(Number(list.style.getPropertyValue('--span'))).toBeCloseTo(2060, 0);
+    const bar = row.querySelector('.net-wf-bar') as HTMLElement;
+    expect(bar.getBoundingClientRect().width).toBeGreaterThan(0);
+    time = 3000;
+    vi.advanceTimersByTime(TIMELINE_TICK);
+    await nextFrame();
+    expect(h.$(`.net-row[data-id="${pending.id}"]`).style.getPropertyValue('--e')).toBe('3000');
+    h.log.update(pending, done({ headersAt: 1500, endAt: 3000 }));
+    await nextFrame();
+    expect(h.$(`.net-row[data-id="${pending.id}"]`).style.getPropertyValue('--w')).toBe('25%');
+    vi.advanceTimersByTime(TIMELINE_TICK * 2);
+    vi.useRealTimers();
+  });
+
+  it('can be hidden, which also clears the range', () => {
+    const h = setup();
+    h.request();
+    const toggle = h.$('.net-timeline-toggle');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    toggle.click();
+    expect([h.$('.net-tl').hidden, toggle.getAttribute('aria-pressed')]).toEqual([true, 'false']);
+    expect(h.otg.settings('tool:network').get('timeline', true)).toBe(false);
+    toggle.click();
+    expect(h.$('.net-tl').hidden).toBe(false);
+  });
+
+  it('works out spans, shifted entries and page markers', () => {
+    const entry = { start: 10, headersAt: 20, endAt: undefined, kind: 'fetch', url: 'https://x/', state: 'pending' } as unknown as NetworkEntry;
+    expect(spanOf(entry, 50)).toMatchObject({ start: 10, headers: 20, end: 50, category: 'fetch', failed: false });
+    expect(spanOf({ ...entry, endAt: 5 }, 50).end).toBe(10);
+    expect(shiftEntry({ ...entry, endAt: 30 }, -1, -100)).toMatchObject({ id: -1, start: -90, headersAt: -80, endAt: -70 });
+    expect(shiftEntry(entry, -2, 5).endAt).toBeUndefined();
+    const perf = { getEntriesByType: () => [{ domContentLoadedEventEnd: 120, loadEventEnd: 300 }] } as unknown as Performance;
+    expect(pageMarkers(perf).map((m) => [m.label, m.time])).toEqual([['DOMContentLoaded', 120], ['Load', 300]]);
+    expect(pageMarkers({ getEntriesByType: () => [{ domContentLoadedEventEnd: 0, loadEventEnd: 0 }] } as unknown as Performance)).toEqual([]);
+    expect(pageMarkers({ getEntriesByType: () => [] } as unknown as Performance)).toEqual([]);
+    expect(pageMarkers({ getEntriesByType: () => { throw new Error('x'); } } as unknown as Performance)).toEqual([]);
+    expect(pageMarkers(undefined)).toEqual([]);
+  });
+});
+
+describe('preserve log', () => {
+  const earlier = (id: number, url: string, start: number): PreservedItem => ({
+    kind: 'entry',
+    entry: { id, kind: 'fetch', method: 'GET', url, time: 0, start, requestHeaders: [], requestBody: null, state: 'done', status: 200, endAt: start + 50 }
+  });
+
+  it('shows requests from earlier pages first, each page after a line, and the toggle', () => {
+    const keeper = fakePreservation([
+      { kind: 'page', url: 'https://pen.example/one', time: Date.parse('2026-12-19T12:00:00Z'), timeOrigin: 1000 },
+      earlier(4, 'https://api.example/first', 10),
+      { kind: 'page', url: 'https://pen.example/two', time: Date.parse('2026-12-19T12:00:05Z'), timeOrigin: 6000 },
+      earlier(9, 'https://api.example/second', 20)
+    ]);
+    const h = setup({ preservation: keeper, timeOrigin: 10000 });
+    h.request({ url: 'https://api.example/live', start: 5 });
+    const order = Array.from(h.$('.net-list').children).map((el) =>
+      el.classList.contains('net-nav') ? (el.querySelector('.net-nav-text') as HTMLElement).textContent : (el.querySelector('.net-name') as HTMLElement).textContent);
+    expect(order).toEqual(['Navigated to https://pen.example/one', 'first', 'Navigated to https://pen.example/two', 'second', 'Navigated to ' + location.href, 'live']);
+    const first = h.$$('.net-row.preserved')[0] as HTMLElement;
+    expect(first.style.getPropertyValue('--s')).toBe(String(10 - 9000));
+    first.click();
+    expect(h.$('.net-detail-title').textContent).toBe('GET first');
+    h.view.back();
+
+    const toggle = h.$('.net-preserve');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    toggle.click();
+    expect([toggle.getAttribute('aria-pressed'), keeper.enabled()]).toEqual(['false', false]);
+
+    h.$('.net-clear').click();
+    expect(h.$$('.net-nav')).toHaveLength(0);
+    expect(h.$$('.net-row')).toHaveLength(0);
+    expect(keeper.cleared).toEqual([h.log.entries()[0]?.id]);
+  });
+
+  it('has no lines when nothing was kept, and no toggle without preservation', () => {
+    const h = setup({ preservation: fakePreservation([], false) });
+    expect(h.$$('.net-nav')).toHaveLength(0);
+    expect(h.$('.net-preserve').getAttribute('aria-pressed')).toBe('false');
+    destroyAllUi();
+    expect(setup().$$('.net-preserve')).toHaveLength(0);
+  });
+});
+
