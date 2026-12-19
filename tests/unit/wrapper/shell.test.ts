@@ -3,6 +3,7 @@ import {
   clampLauncher,
   DEFAULT_LAUNCHER_POSITION,
   keyboardOffset,
+  reservedPadding,
   sheetHeight,
   isEditable,
   LAUNCHER_SIZE,
@@ -73,6 +74,16 @@ describe('sheetHeight', () => {
   it('builds a clamped share of the viewport', () => {
     expect(sheetHeight(0.5, 'dvh')).toBe('clamp(min(160px, 100dvh), 50dvh, calc(100dvh - 8px))');
     expect(sheetHeight(0.333, 'vh')).toBe('clamp(min(160px, 100vh), 33.3vh, calc(100vh - 8px))');
+  });
+});
+
+describe('reservedPadding', () => {
+  it("adds the sheet's height to the page's own padding", () => {
+    expect(reservedPadding('0px', 300.4)).toBe('300px');
+    expect(reservedPadding('', 10)).toBe('10px');
+    expect(reservedPadding(' 0 ', 10)).toBe('10px');
+    expect(reservedPadding('12px', 300)).toBe('calc(12px + 300px)');
+    expect(reservedPadding('1em', -5)).toBe('calc(1em + 0px)');
   });
 });
 

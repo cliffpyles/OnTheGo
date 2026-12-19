@@ -1,6 +1,7 @@
 import {
   compareSpecificity,
   isInherited,
+  isOwnSheet,
   markCascade,
   markOverridden,
   pseudoElementOf,
@@ -288,5 +289,25 @@ describe('traceProperty', () => {
     expect(trace('color')).toMatchObject({ kind: 'rule', inherited: true, owner: parent, decl: { value: 'blue' } });
     expect(trace('font-size')).toMatchObject({ kind: 'default', owner: child, decl: null });
     expect(trace('width')).toMatchObject({ kind: 'default' });
+  });
+});
+
+describe('isOwnSheet', () => {
+  it("recognises stylesheets from OnTheGo's own elements and leaves their rules out", () => {
+    const mine = document.createElement('style');
+    mine.setAttribute('data-onthego', 'page-space');
+    mine.textContent = '#own-sheet-target { color: red }';
+    const theirs = document.createElement('style');
+    theirs.textContent = '#own-sheet-target { margin: 1px }';
+    document.head.append(mine, theirs);
+    const el = document.body.appendChild(Object.assign(document.createElement('p'), { id: 'own-sheet-target' }));
+    expect(isOwnSheet(mine.sheet as CSSStyleSheet)).toBe(true);
+    expect(isOwnSheet(theirs.sheet as CSSStyleSheet)).toBe(false);
+    const selectors = matchedRules(el).rules.map((r) => r.style.cssText);
+    expect(selectors.join()).toContain('margin');
+    expect(selectors.join()).not.toContain('color');
+    mine.remove();
+    theirs.remove();
+    el.remove();
   });
 });

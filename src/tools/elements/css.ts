@@ -164,6 +164,12 @@ type AnyRule = CSSRule & {
 
 type CssWindow = Window & typeof globalThis;
 
+/** Whether a stylesheet comes from one of OnTheGo's own elements. */
+export function isOwnSheet(sheet: CSSStyleSheet): boolean {
+  const owner = sheet.ownerNode as Element | null;
+  return !!owner && owner.nodeType === 1 && owner.hasAttribute('data-onthego');
+}
+
 /** Finds the style rules that match el, highest priority first. */
 export function matchedRules(el: Element, win: CssWindow = window as CssWindow): Matched {
   const found: MatchedRule[] = [];
@@ -173,7 +179,8 @@ export function matchedRules(el: Element, win: CssWindow = window as CssWindow):
   const root = el.getRootNode() as Document | ShadowRoot;
   const sheets: CSSStyleSheet[] = [];
   try {
-    sheets.push(...Array.from(root.styleSheets || []));
+    // OnTheGo's own page stylesheet (the room it keeps below the page) is left out.
+    sheets.push(...Array.from(root.styleSheets || []).filter((sheet) => !isOwnSheet(sheet)));
     sheets.push(...Array.from(root.adoptedStyleSheets || []));
   } catch {
     /* ignore */

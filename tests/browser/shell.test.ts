@@ -392,6 +392,63 @@ describe('pinning', () => {
   });
 });
 
+describe('room for the page', () => {
+  const pad = () => parseFloat(getComputedStyle(document.documentElement).paddingBottom);
+  const own = () => document.querySelector('style[data-onthego="page-space"]') as HTMLStyleElement | null;
+
+  afterEach(() => {
+    document.documentElement.style.paddingBottom = '';
+    document.getElementById('tall-page')?.remove();
+    window.scrollTo(0, 0);
+  });
+
+  it('lets the page scroll its end into view above the open sheet, like docked DevTools', () => {
+    const tall = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tall-page' }));
+    tall.style.height = '3000px';
+    const { ui } = setupUi();
+    expect(own()).toBeNull(); // nothing is added to the page until the sheet first opens
+    ui.open();
+    const sheet = q(ui, '.sheet');
+    const height = sheet.getBoundingClientRect().height;
+    expect(pad()).toBeCloseTo(height, 0);
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    expect(tall.getBoundingClientRect().bottom).toBeLessThanOrEqual(sheet.getBoundingClientRect().top + 1);
+
+    // It follows the sheet's height while dragging.
+    const grabber = q(ui, '.grabber');
+    pointer(grabber, 'pointerdown', 100, 400);
+    pointer(grabber, 'pointermove', 100, 300);
+    expect(pad()).toBeCloseTo(height + 100, 0);
+    pointer(grabber, 'pointerup', 100, 300);
+
+    ui.close();
+    expect(pad()).toBe(0);
+    expect(own()?.getAttribute('data-onthego')).toBe('page-space');
+    ui.destroy();
+    expect(own()).toBeNull();
+  });
+
+  it("adds to the page's own bottom padding, and comes back if the page removes it", () => {
+    document.documentElement.style.paddingBottom = '20px';
+    const { ui } = setupUi();
+    ui.open();
+    const height = q(ui, '.sheet').getBoundingClientRect().height;
+    expect(pad()).toBeCloseTo(height + 20, 0);
+    own()?.remove();
+    expect(pad()).toBe(20);
+    window.dispatchEvent(new Event('resize'));
+    expect(pad()).toBeCloseTo(height + 20, 0);
+    ui.close();
+    expect(pad()).toBe(20);
+  });
+
+  it("is OnTheGo's own node, so the page's DOM views leave it out", () => {
+    const { ui } = setupUi();
+    ui.open();
+    expect(ui.isOwn(own())).toBe(true);
+  });
+});
+
 describe('helpers for tools', () => {
   it('adds each stylesheet once', () => {
     const { ui } = setupUi();

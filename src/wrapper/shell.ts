@@ -87,6 +87,12 @@ export function parseOpen(value: string | undefined): true | string | null {
   return /^(1|true|yes|on|)$/i.test(value.trim()) ? true : value.trim().toLowerCase();
 }
 
+/** The page's bottom padding plus room for the open sheet. */
+export function reservedPadding(base: string, sheetPx: number): string {
+  const px = Math.max(0, Math.round(sheetPx));
+  return /^0(px)?$/.test(base.trim()) || base.trim() === '' ? px + 'px' : 'calc(' + base.trim() + ' + ' + px + 'px)';
+}
+
 export interface Shell extends UiApi {
   /** Removes the UI and its listeners (used by tests). */
   destroy(): void;
@@ -223,6 +229,8 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
     sheet.hidden = false;
     launcher.hidden = true;
     applySheetGeometry();
+    measurePagePadding();
+    reserveSpace();
     clearBadge();
     const entry = activeId ? entries.get(activeId) : undefined;
     if (entry) {
@@ -237,6 +245,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
     isOpenNow = false;
     sheet.hidden = true;
     launcher.hidden = launcherHidden;
+    reserveSpace();
     const entry = activeId ? entries.get(activeId) : undefined;
     if (entry) call(entry, 'hide');
     otg.events.emit('ui:close', { tool: activeId });
@@ -277,6 +286,50 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
     sheet.style.bottom = '';
     sheet.style.height = sheetHeight(heightRatio, 'vh');
     sheet.style.height = sheetHeight(heightRatio, 'dvh');
+    reserveSpace();
+  }
+
+  // -------------------------------------------------------------------------
+  // Page space: like DevTools docked at the bottom, the open sheet leaves
+  // the page room to scroll its end into view above it. A page script can't
+  // shrink the viewport, so the root element gets extra bottom padding from
+  // a stylesheet OnTheGo owns (changed through the CSSOM, so it adds no DOM
+  // mutations for the Elements tool to report).
+  // -------------------------------------------------------------------------
+
+  let spaceStyle: HTMLStyleElement | null = null;
+  let spaceRule: CSSStyleRule | null = null;
+  let pagePadding = '0px';
+  let reserved = -1;
+
+  function spaceSheetRule(): CSSStyleRule {
+    if (spaceRule && spaceStyle?.isConnected) return spaceRule;
+    spaceStyle = doc.createElement('style');
+    spaceStyle.setAttribute('data-onthego', 'page-space');
+    (doc.head || doc.documentElement).appendChild(spaceStyle);
+    const sheetObj = spaceStyle.sheet as CSSStyleSheet;
+    sheetObj.insertRule('html {}', 0);
+    spaceRule = sheetObj.cssRules[0] as CSSStyleRule;
+    reserved = -1;
+    return spaceRule;
+  }
+
+  /** The page's own bottom padding on the root element, read with OnTheGo's rule off. */
+  function measurePagePadding(): void {
+    const rule = spaceSheetRule();
+    rule.style.removeProperty('padding-bottom');
+    reserved = -1;
+    pagePadding = win.getComputedStyle(doc.documentElement).paddingBottom || '0px';
+  }
+
+  function reserveSpace(): void {
+    const height = isOpenNow ? Math.max(0, win.innerHeight - sheet.getBoundingClientRect().top) : 0;
+    const px = Math.round(height);
+    const rule = spaceSheetRule();
+    if (px === reserved) return;
+    reserved = px;
+    if (px > 0) rule.style.setProperty('padding-bottom', reservedPadding(pagePadding, px), 'important');
+    else rule.style.removeProperty('padding-bottom');
   }
 
   const onResize = () => {
@@ -304,6 +357,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
       const height = clampHeight(startHeight + (startY - e.clientY), viewportHeight());
       sheet.style.height = height + 'px';
       heightRatio = height / win.innerHeight;
+      reserveSpace();
     };
     const end = () => {
       grabber.classList.remove('dragging');
@@ -447,6 +501,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
       win.removeEventListener('resize', onResize);
       root.removeEventListener('focusin', onFocusChange);
       root.removeEventListener('focusout', onFocusChange);
+      spaceStyle?.remove();
       host.remove();
       if (otg.ui === ui) otg.ui = null;
     }
