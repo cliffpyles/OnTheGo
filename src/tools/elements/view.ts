@@ -166,8 +166,11 @@ export function createElementsView(
   function scrollSelectedRowIntoView(): void {
     const row = body.querySelector<HTMLElement>('.el-row.selected');
     if (!row) return;
-    const top = row.offsetTop;
-    if (top < body.scrollTop || top + row.offsetHeight > body.scrollTop + body.clientHeight) {
+    // Measure from the scroll container: the row's offsetParent is further out.
+    const rowRect = row.getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const top = rowRect.top - bodyRect.top + body.scrollTop;
+    if (top < body.scrollTop || top + rowRect.height > body.scrollTop + body.clientHeight) {
       body.scrollTop = Math.max(0, top - body.clientHeight / 3);
     }
   }

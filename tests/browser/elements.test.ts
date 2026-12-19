@@ -110,6 +110,32 @@ describe('tree view', () => {
     expect(h.view.selected).toBe(page.querySelector('main'));
   });
 
+  it('scrolls a newly selected row fully into view, even near the end of the tree', () => {
+    const h = setup('<div>' + '<i></i>'.repeat(150) + '<b id="last"></b></div>');
+    const visible = () => {
+      const row = h.$('.el-row.selected').getBoundingClientRect();
+      const body = h.body.getBoundingClientRect();
+      return row.top >= body.top && row.bottom <= body.bottom;
+    };
+    h.view.select(document.getElementById('last'));
+    expect(visible()).toBe(true);
+    h.view.select(page.querySelector('i'));
+    expect(visible()).toBe(true);
+  });
+
+  it('scrolls back to a selected row that is just above the top of the tree', () => {
+    const h = setup('<div>' + '<i></i>'.repeat(150) + '</div>');
+    const target = page.querySelectorAll('i')[60] as Element;
+    h.view.select(target);
+    const row = h.$('.el-row.selected');
+    // Scroll so the row is hidden just above the top edge.
+    h.body.scrollTop += row.getBoundingClientRect().bottom - h.body.getBoundingClientRect().top + 10;
+    expect(row.getBoundingClientRect().bottom).toBeLessThan(h.body.getBoundingClientRect().top);
+    h.view.select(target);
+    const rect = h.$('.el-row.selected').getBoundingClientRect();
+    expect(rect.top).toBeGreaterThanOrEqual(h.body.getBoundingClientRect().top);
+  });
+
   it('ignores body clicks outside the tree view', () => {
     const h = setup('<p>Hi</p>');
     h.view.select(page);
