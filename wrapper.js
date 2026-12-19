@@ -11,7 +11,7 @@
  * Exposes window.OnTheGo.ui:
  *   open(toolId?)  close()  toggle()  isOpen()  select(toolId)
  *   inspect(value, options)  h(tag, attrs, children)  addStyle(css)
- *   isOwn(node)  root  host
+ *   isOwn(node)  addLayer()  visibleArea()  root  host
  */
 (function () {
   'use strict';
@@ -552,6 +552,7 @@
     .panel.active { display: flex; }
     .panel-error { padding: 12px; color: var(--err-fg); font-family: var(--mono); white-space: pre-wrap; }
     .empty { padding: 16px; color: var(--muted); }
+    .layer { position: fixed; inset: 0; pointer-events: none; }
 
     /* Value inspector */
     .i-value, .i-tree { font-family: var(--mono); font-size: 12px; }
@@ -918,6 +919,18 @@
       if (node === host || host.contains(node)) return true;
       if (safe(() => node.getRootNode() === root, false)) return true;
       return safe(() => node.nodeType === 1 && node.hasAttribute('data-onthego'), false);
+    },
+    // A full-viewport layer that sits above the page and below the launcher
+    // and panel. It ignores pointer events; children can opt back in.
+    addLayer() {
+      const layer = h('div', { class: 'layer' });
+      app.insertBefore(layer, app.firstChild);
+      return layer;
+    },
+    // The vertical span of the viewport not covered by the panel, in px.
+    visibleArea() {
+      const bottom = openState ? sheet.getBoundingClientRect().top : window.innerHeight;
+      return { top: 0, bottom: Math.max(0, bottom) };
     }
   };
 
