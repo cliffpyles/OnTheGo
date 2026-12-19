@@ -1,0 +1,375 @@
+/*
+ * OnTheGo demo. Everything here is ordinary page code: OnTheGo records it
+ * from the moment the page starts, whether or not the panel is open yet.
+ */
+(function () {
+  'use strict';
+
+  var otg = window.OnTheGo || null;
+  var params = new URLSearchParams(location.search);
+  var toolsRequested = params.has('otg.tools');
+  var toolsOn = Boolean(otg);
+
+  // ---------------------------------------------------------------------------
+  // Links that turn the tools on and off
+  // ---------------------------------------------------------------------------
+
+  /** This page's URL with the tools on (optionally opening one), keeping the page's own parameters. */
+  function toolsUrl(open) {
+    var own = new URLSearchParams(location.search);
+    own.delete('otg.tools');
+    own.delete('otg.open');
+    var query = own.toString();
+    query += (query ? '&' : '') + 'otg.tools' + (open ? '&otg.open=' + encodeURIComponent(open) : '');
+    return location.pathname + '?' + query + location.hash;
+  }
+
+  /** This page's URL without any OnTheGo parameters. */
+  function plainUrl() {
+    var own = new URLSearchParams(location.search);
+    Array.from(own.keys()).forEach(function (key) {
+      if (key.indexOf('otg.') === 0) own.delete(key);
+    });
+    var query = own.toString();
+    return location.pathname + (query ? '?' + query : '') + location.hash;
+  }
+
+  function hasTool(id) {
+    return Boolean(otg && otg.tools().some(function (tool) { return tool.id === id; }));
+  }
+
+  /** Opens the panel on a tool when it's loaded; otherwise returns false so the link reloads with it. */
+  function openTool(id) {
+    if (!otg || !otg.ui || (id && !hasTool(id))) return false;
+    otg.ui.open(id || undefined);
+    return true;
+  }
+
+  document.querySelectorAll('[data-tools-link]').forEach(function (link) {
+    link.href = toolsUrl(link.getAttribute('data-open'));
+    link.addEventListener('click', function (event) {
+      if (openTool(link.getAttribute('data-open'))) event.preventDefault();
+    });
+  });
+  document.querySelectorAll('[data-tools-off-link]').forEach(function (link) {
+    link.href = plainUrl();
+  });
+  document.querySelectorAll('[data-open-panel]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (!openTool()) toast('The panel is still loading. Try again in a moment.');
+    });
+  });
+
+  document.body.classList.toggle('tools-on', toolsOn);
+  document.querySelectorAll('[data-when]').forEach(function (el) {
+    el.hidden = el.getAttribute('data-when') !== (toolsOn ? 'on' : 'off');
+  });
+  setText('[data-status]', toolsOn ? 'Tools are on' : 'Tools are off');
+
+  // The script tag that loaded OnTheGo, for the snippet and the version.
+  var bootstrap = document.querySelector('script[src*="bootstrap.js"]');
+  var src = bootstrap ? bootstrap.src : '';
+  var tag = (src.match(/@(v\d+\.\d+\.\d+)/) || [])[1] || '';
+  setText('[data-snippet]', '<script src="' + src.split('?')[0] + '"></script>');
+  setText('[data-version]', otg ? 'v' + otg.version : tag);
+
+  if (toolsRequested && !toolsOn) {
+    toast('OnTheGo didn’t load. Check the network, then reload.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  function setText(selector, text) {
+    document.querySelectorAll(selector).forEach(function (el) { el.textContent = text; });
+  }
+
+  var toastEl = document.querySelector('.toast');
+  var toastTimer = null;
+
+  /** Shows a short message; with a tool id, adds a link that opens that tool. */
+  function toast(message, tool) {
+    toastEl.textContent = message + ' ';
+    if (tool) {
+      var link = document.createElement('a');
+      link.href = toolsUrl(tool);
+      link.textContent = toolsOn ? 'Show me' : 'Open the tools';
+      link.addEventListener('click', function (event) {
+        if (openTool(tool)) event.preventDefault();
+      });
+      toastEl.appendChild(link);
+    }
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 4000);
+  }
+
+  function done(tool, what) {
+    toast(what, tool);
+  }
+
+  function readJson(key, fallback) {
+    try {
+      var value = localStorage.getItem(key);
+      return value ? JSON.parse(value) : fallback;
+    } catch (err) {
+      return fallback;
+    }
+  }
+
+  function cookie(name) {
+    var match = document.cookie.split('; ').filter(function (c) { return c.indexOf(name + '=') === 0; })[0];
+    return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A small "shop" for the console prompt to poke at
+  // ---------------------------------------------------------------------------
+
+  function Order(id, items) {
+    this.id = id;
+    this.items = items;
+    this.placedAt = new Date();
+  }
+  Object.defineProperty(Order.prototype, 'total', {
+    get: function () {
+      return this.items.reduce(function (sum, item) { return sum + item.price * item.qty; }, 0);
+    }
+  });
+
+  var shop = {
+    menu: [],
+    user: null,
+    get cart() { return readJson('demo:cart', { items: [] }); },
+    checkout: function (payment) {
+      // Reads a property of null when there's no payment method: a realistic bug.
+      return payment.method.toUpperCase();
+    }
+  };
+  window.shop = shop;
+
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
+
+  var colors = ['#e4572e', '#2f5bea', '#1f8a4c', '#8e44ad', '#d4a017'];
+  var colorIndex = 0;
+
+  var actions = {
+    'log-objects': function () {
+      console.log('Signed-in user:', shop.user || { name: 'Ada', roles: ['admin', 'dev'] });
+      console.log('An order:', new Order('A-1042', [{ sku: 'OTG-042', price: 12, qty: 2 }]));
+      console.log('Collections:', new Map([['latte', 4.5], ['mocha', 5]]), new Set(['oat', 'soy']), [3, 1, 4, 1, 5, 9, 2, 6]);
+      console.log('Other types:', new Date(), /otg\.[a-z]+/g, null, undefined, 42n, function checkout(payment) {});
+      done('console', 'Logged objects. Tap ▸ to expand them.');
+    },
+    'log-table': function () {
+      console.table(shop.menu.length ? shop.menu : [{ name: 'Latte', price: 4.5 }, { name: 'Mocha', price: 5 }]);
+      done('console', 'Logged the menu as a table.');
+    },
+    'log-group': function () {
+      console.group('Checkout');
+      console.log('Validating cart', shop.cart);
+      console.groupCollapsed('Payment details');
+      console.log('Provider: demo-pay');
+      console.log('3-D Secure: skipped');
+      console.groupEnd();
+      console.info('Order ready to place');
+      console.groupEnd();
+      done('console', 'Logged a group with a collapsed child.');
+    },
+    'log-timer': function () {
+      console.time('render menu');
+      console.count('menu renders');
+      setTimeout(function () {
+        console.timeEnd('render menu');
+        done('console', 'Timed a task with console.time.');
+      }, 120 + Math.round(Math.random() * 80));
+    },
+    'log-levels': function () {
+      console.debug('Debug: cache warm');
+      console.info('Info: 3 items in stock');
+      console.warn('Warning: price list is 2 days old');
+      console.error('Error: could not reach the loyalty service');
+      console.assert(shop.menu.length > 100, 'Assertion failed: expected more than 100 menu items, got %d', shop.menu.length);
+      done('console', 'Logged every level.');
+    },
+    'log-styled': function () {
+      console.log('%cOnTheGo%c styled with %c%%c',
+        'color:#fff;background:#2f5bea;padding:2px 6px;border-radius:4px;font-weight:bold', '',
+        'font-family:monospace;color:#e4572e');
+      console.log('%s ordered %d items for $%f', 'Ada', 3, 13.5);
+      done('console', 'Logged styled and formatted text.');
+    },
+    'throw': function () {
+      setTimeout(function () { shop.checkout(null); });
+      done('console', 'Threw an uncaught TypeError.');
+    },
+    'reject': function () {
+      Promise.reject(new Error('Payment service unavailable'));
+      done('console', 'Left a promise rejection unhandled.');
+    },
+
+    'log-element': function () {
+      console.log(document.getElementById('product'));
+      done('console', 'Logged the card element.');
+    },
+    'restyle': function () {
+      colorIndex = (colorIndex + 1) % colors.length;
+      document.getElementById('product').style.setProperty('--accent', colors[colorIndex]);
+      done('elements', 'Changed --accent in the card’s inline style.');
+    },
+
+    'get-json': function () {
+      fetch('data/menu.json', { headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function () { done('network', 'Fetched data/menu.json.'); })
+        .catch(function () { done('network', 'The request failed.'); });
+    },
+    'get-xhr': function () {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'data/user.json?via=xhr');
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.onloadend = function () { done('network', 'Loaded data/user.json with XHR (' + xhr.status + ').'); };
+      xhr.send();
+    },
+    'post-json': function () {
+      fetch('data/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Demo': 'onthego' },
+        body: JSON.stringify({ customer: 'Ada', items: shop.cart.items, note: 'Extra hot' })
+      })
+        .then(function (r) { done('network', 'Sent a POST; the static host answered ' + r.status + '.'); })
+        .catch(function () { done('network', 'Sent a POST; it failed.'); });
+    },
+    'not-found': function () {
+      fetch('data/missing.json').then(function (r) { done('network', 'Requested a missing file (' + r.status + ').'); });
+    },
+    'offline': function () {
+      fetch('https://127.0.0.1:1/unreachable').catch(function () { done('network', 'Made a request that can’t connect.'); });
+    },
+    'slow': function () {
+      var controller = new AbortController();
+      fetch('data/menu.json?abort=1', { signal: controller.signal }).catch(function () {});
+      controller.abort();
+      done('network', 'Started a request and aborted it.');
+    },
+
+    'add-to-cart': function () {
+      var cart = shop.cart;
+      var line = cart.items.filter(function (item) { return item.sku === 'OTG-042'; })[0];
+      if (line) line.qty += 1;
+      else cart.items.push({ sku: 'OTG-042', name: 'Pocket Inspector', price: 12, qty: 1 });
+      cart.updatedAt = new Date().toISOString();
+      localStorage.setItem('demo:cart', JSON.stringify(cart));
+      console.log('Added to cart', cart);
+      renderReadouts();
+      done('storage', 'Saved the cart to local storage.');
+    },
+    'visit': function () {
+      sessionStorage.setItem('demo:visits', String(Number(sessionStorage.getItem('demo:visits') || 0) + 1));
+      renderReadouts();
+      done('storage', 'Counted a visit in session storage.');
+    },
+    'consent': function () {
+      var next = cookie('demo_consent') === 'yes' ? 'no' : 'yes';
+      document.cookie = 'demo_consent=' + next + '; path=/; max-age=31536000; samesite=lax';
+      renderReadouts();
+      done('storage', 'Set the demo_consent cookie to "' + next + '".');
+    },
+    'reset-storage': function () {
+      localStorage.removeItem('demo:cart');
+      localStorage.removeItem('demo:theme');
+      sessionStorage.removeItem('demo:visits');
+      document.cookie = 'demo_consent=; path=/; max-age=0';
+      renderReadouts();
+      done('storage', 'Removed the demo data.');
+    }
+  };
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-run]');
+    if (!button) return;
+    var action = actions[button.getAttribute('data-run')];
+    if (action) action();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Readouts that follow storage and the viewport
+  // ---------------------------------------------------------------------------
+
+  function renderReadouts() {
+    var cart = shop.cart;
+    var count = cart.items.reduce(function (sum, item) { return sum + item.qty; }, 0);
+    setText('[data-readout="cart"]', count ? count + (count === 1 ? ' item' : ' items') : 'empty');
+    setText('[data-readout="visits"]', sessionStorage.getItem('demo:visits') || '0');
+    setText('[data-readout="consent"]', cookie('demo_consent') || 'not set');
+  }
+
+  var dark = window.matchMedia('(prefers-color-scheme: dark)');
+  function renderLive() {
+    setText('[data-live="viewport"]', window.innerWidth + ' × ' + window.innerHeight);
+    setText('[data-live="dpr"]', String(window.devicePixelRatio));
+    setText('[data-live="scheme"]', dark.matches ? 'dark' : 'light');
+  }
+
+  // The Storage tool can change values at any time; follow it.
+  setInterval(renderReadouts, 1000);
+  window.addEventListener('storage', renderReadouts);
+  window.addEventListener('resize', renderLive);
+  if (dark.addEventListener) dark.addEventListener('change', renderLive);
+
+  // ---------------------------------------------------------------------------
+  // What the page does as it loads: all of it lands in the tools
+  // ---------------------------------------------------------------------------
+
+  console.log('Demo page started', { tools: toolsOn ? otg.tools().map(function (t) { return t.id; }) : 'off', at: new Date() });
+  if (!sessionStorage.getItem('demo:visits')) sessionStorage.setItem('demo:visits', '1');
+  if (!localStorage.getItem('demo:theme')) localStorage.setItem('demo:theme', JSON.stringify({ mode: 'system', accent: '#2f5bea' }));
+  renderReadouts();
+  renderLive();
+
+  var list = document.querySelector('[data-menu]');
+  var source = document.querySelector('[data-menu-source]');
+  var fallback = [{ name: 'Latte', price: 4.5 }, { name: 'Cortado', price: 4 }, { name: 'Mocha', price: 5 }];
+
+  function renderMenu(items, note) {
+    shop.menu = items;
+    list.replaceChildren.apply(list, items.map(function (item) {
+      var li = document.createElement('li');
+      var name = document.createElement('span');
+      var price = document.createElement('span');
+      name.textContent = item.name;
+      price.textContent = '$' + item.price.toFixed(2);
+      li.append(name, price);
+      return li;
+    }));
+    source.textContent = note;
+  }
+
+  fetch('data/menu.json')
+    .then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function (data) {
+      renderMenu(data.items, 'from data/menu.json');
+      console.info('Menu loaded', data);
+    })
+    .catch(function (err) {
+      renderMenu(fallback, 'built in (data/menu.json didn’t load)');
+      console.warn('Using the built-in menu:', err.message);
+    });
+
+  var who = new XMLHttpRequest();
+  who.open('GET', 'data/user.json');
+  who.onload = function () {
+    try {
+      shop.user = JSON.parse(who.responseText);
+    } catch (err) {
+      shop.user = null;
+    }
+  };
+  who.send();
+})();

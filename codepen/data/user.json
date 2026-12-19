@@ -1,0 +1,6 @@
+{
+  "id": 1042,
+  "name": "Ada",
+  "roles": ["admin", "dev"],
+  "preferences": { "milk": "oat", "size": "medium", "notifications": true }
+}

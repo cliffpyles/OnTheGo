@@ -1,0 +1,11 @@
+{
+  "updated": "2026-12-19",
+  "currency": "USD",
+  "items": [
+    { "name": "Latte", "price": 4.5, "tags": ["espresso", "milk"] },
+    { "name": "Cortado", "price": 4, "tags": ["espresso", "milk"] },
+    { "name": "Mocha", "price": 5, "tags": ["espresso", "chocolate"] },
+    { "name": "Cold brew", "price": 4.75, "tags": ["iced"] },
+    { "name": "Matcha", "price": 5.25, "tags": ["tea", "milk"] }
+  ]
+}

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- OnTheGo first, so it captures everything the page does from the start. It stays off until the URL has ?otg.tools. -->
+  <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.6.0/dist/bootstrap.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Try OnTheGo: console, elements, network, storage, and device info for phones and tablets, from one script tag.">
+  <title>OnTheGo: DevTools for your phone</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#tools">Skip to the tools</a>
+
+  <header class="hero">
+    <div class="wrap">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span> <span data-status>Tools are off</span></p>
+      <h1>DevTools for the phone in your hand.</h1>
+      <p class="lede">OnTheGo puts a console, an element inspector, a network log, storage, and device info inside the page, for browsers that have no DevTools of their own, such as iPhone and iPad Safari.</p>
+
+      <div class="cta" data-when="off">
+        <a class="button primary big" href="?otg.tools" data-tools-link>Open the tools</a>
+        <p class="hint">The page reloads with <code>?otg.tools</code> in its address. That parameter is what turns OnTheGo on.</p>
+      </div>
+      <div class="cta" data-when="on" hidden>
+        <button class="button primary big" type="button" data-open-panel>Open the panel</button>
+        <a class="button ghost" href="./" data-tools-off-link>Turn the tools off</a>
+        <p class="hint">Or tap the round button in the bottom-left corner. Drag it anywhere.</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="steps">
+        <li>
+          <h3>Add one script</h3>
+          <p>Put it first in <code>&lt;head&gt;</code>, so it sees everything the page does.</p>
+          <pre><code data-snippet>&lt;script src="…/bootstrap.js"&gt;&lt;/script&gt;</code></pre>
+        </li>
+        <li>
+          <h3>Open the page with <code>?otg.tools</code></h3>
+          <p>Without it, OnTheGo does nothing. With it, every tool loads, or only the ones you list.</p>
+          <ul class="urls">
+            <li><code>?otg.tools</code> every tool</li>
+            <li><code>?otg.tools=console,network</code> just those</li>
+            <li><code>?otg.tools&amp;otg.open=network</code> open on a tool</li>
+          </ul>
+        </li>
+        <li>
+          <h3>Tap the button</h3>
+          <p>The panel slides up from the bottom. Drag its handle to resize it; it stays above the keyboard.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="tools" class="wrap tools" aria-labelledby="tools-title">
+      <h2 id="tools-title">Try every tool</h2>
+      <p class="section-lede">Each card does something real on this page. Run it, then look in the tool.</p>
+
+      <!-- Console -->
+      <article class="card" id="console" data-tool="console">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">›_</span>
+          <div>
+            <h3>Console</h3>
+            <p>Logs, objects, tables, errors, and a prompt that runs code in the page.</p>
+          </div>
+        </header>
+        <div class="actions">
+          <button class="button" type="button" data-run="log-objects">Log objects</button>
+          <button class="button" type="button" data-run="log-table">Log a table</button>
+          <button class="button" type="button" data-run="log-group">Log a group</button>
+          <button class="button" type="button" data-run="log-timer">Time a task</button>
+          <button class="button" type="button" data-run="log-levels">Warn and error</button>
+          <button class="button" type="button" data-run="log-styled">Styled text</button>
+          <button class="button danger" type="button" data-run="throw">Throw an error</button>
+          <button class="button danger" type="button" data-run="reject">Reject a promise</button>
+        </div>
+        <p class="tip">At the prompt, type <code>shop.cart</code> or <code>document.title = 'Hi'</code>. Messages from page load are already there.</p>
+        <a class="open-in" href="?otg.tools&amp;otg.open=console" data-tools-link data-open="console">Open in Console →</a>
+      </article>
+
+      <!-- Elements -->
+      <article class="card" id="elements" data-tool="elements">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">&lt;/&gt;</span>
+          <div>
+            <h3>Elements</h3>
+            <p>The DOM tree, tap-to-pick, matched CSS rules, computed styles, and the box model.</p>
+          </div>
+        </header>
+        <div class="specimen" aria-label="A product card to inspect">
+          <div class="product featured" id="product" style="--accent: #e4572e;" data-sku="OTG-042">
+            <span class="badge">New</span>
+            <div class="product-art" aria-hidden="true"></div>
+            <div class="product-body">
+              <h4 class="product-name">Pocket Inspector</h4>
+              <p class="product-meta"><span class="price">$12</span> · <span class="rating" aria-label="4.5 out of 5">★★★★½</span></p>
+              <button class="button small" type="button" data-run="add-to-cart">Add to cart</button>
+            </div>
+          </div>
+        </div>
+        <p class="tip">Tap <strong>Pick</strong> in Elements, then tap the card. Its styles come from a class, an id, an inline custom property, a media query, <code>::before</code>, and an <code>!important</code> rule, so the cascade has something to show.</p>
+        <div class="actions">
+          <button class="button" type="button" data-run="log-element">Log the card</button>
+          <button class="button" type="button" data-run="restyle">Change its color</button>
+        </div>
+        <a class="open-in" href="?otg.tools&amp;otg.open=elements" data-tools-link data-open="elements">Open in Elements →</a>
+      </article>
+
+      <!-- Network -->
+      <article class="card" id="network" data-tool="network">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">⇅</span>
+          <div>
+            <h3>Network</h3>
+            <p><code>fetch</code> and <code>XMLHttpRequest</code> with status, timing, headers, and JSON bodies.</p>
+          </div>
+        </header>
+        <div class="menu" aria-live="polite">
+          <p class="menu-title">Today’s menu <span class="muted" data-menu-source>loading…</span></p>
+          <ul data-menu></ul>
+        </div>
+        <div class="actions">
+          <button class="button" type="button" data-run="get-json">GET JSON</button>
+          <button class="button" type="button" data-run="get-xhr">GET with XHR</button>
+          <button class="button" type="button" data-run="post-json">POST an order</button>
+          <button class="button" type="button" data-run="not-found">404</button>
+          <button class="button danger" type="button" data-run="offline">Network error</button>
+          <button class="button" type="button" data-run="slow">Pending, then abort</button>
+        </div>
+        <p class="tip">The menu above was fetched while the page loaded, before the tools did; it’s in the log too. This pen is static, so the POST gets an error response, but its body and headers are there to inspect.</p>
+        <a class="open-in" href="?otg.tools&amp;otg.open=network" data-tools-link data-open="network">Open in Network →</a>
+      </article>
+
+      <!-- Storage -->
+      <article class="card" id="storage" data-tool="storage">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">▤</span>
+          <div>
+            <h3>Storage</h3>
+            <p>View and edit local storage, session storage, and cookies.</p>
+          </div>
+        </header>
+        <dl class="readout">
+          <div><dt>Cart <span class="muted">local</span></dt><dd data-readout="cart">empty</dd></div>
+          <div><dt>Visits this session <span class="muted">session</span></dt><dd data-readout="visits">0</dd></div>
+          <div><dt>Consent <span class="muted">cookie</span></dt><dd data-readout="consent">not set</dd></div>
+        </dl>
+        <div class="actions">
+          <button class="button" type="button" data-run="add-to-cart">Add to cart</button>
+          <button class="button" type="button" data-run="visit">Count a visit</button>
+          <button class="button" type="button" data-run="consent">Toggle the cookie</button>
+          <button class="button ghost" type="button" data-run="reset-storage">Reset demo data</button>
+        </div>
+        <p class="tip">Change a value in Storage and watch this card follow; change it here and Storage follows within a second. JSON values open as a tree.</p>
+        <a class="open-in" href="?otg.tools&amp;otg.open=storage" data-tools-link data-open="storage">Open in Storage →</a>
+      </article>
+
+      <!-- Info -->
+      <article class="card" id="info" data-tool="info">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">ⓘ</span>
+          <div>
+            <h3>Info</h3>
+            <p>The page, viewport, browser, preferences, and performance, copyable for bug reports.</p>
+          </div>
+        </header>
+        <dl class="readout">
+          <div><dt>Viewport</dt><dd data-live="viewport">–</dd></div>
+          <div><dt>Pixel ratio</dt><dd data-live="dpr">–</dd></div>
+          <div><dt>Color scheme</dt><dd data-live="scheme">–</dd></div>
+        </dl>
+        <p class="tip">Rotate the device, pinch to zoom, or switch dark mode: Info updates as you do. <strong>Copy all</strong> puts everything on the clipboard as text.</p>
+        <a class="open-in" href="?otg.tools&amp;otg.open=info" data-tools-link data-open="info">Open in Info →</a>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <p><strong>OnTheGo</strong> <span data-version></span> · MIT licensed · <a href="https://github.com/cliffpyles/OnTheGo">Source and setup on GitHub</a></p>
+    </div>
+  </footer>
+
+  <div class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
