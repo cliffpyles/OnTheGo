@@ -1,0 +1,17 @@
+/**
+ * The files OnTheGo ships. Each entry is built into its own self-contained
+ * classic script (IIFE) at the given output path inside dist/.
+ */
+export interface Entry {
+  /** Source file, relative to the repository root. */
+  input: string;
+  /** Output file, relative to dist/. */
+  output: string;
+}
+
+export const entries: Entry[] = [
+  { input: 'src/bootstrap.ts', output: 'bootstrap.js' },
+  { input: 'src/wrapper/index.ts', output: 'wrapper.js' },
+  { input: 'src/tools/console/index.ts', output: 'tools/console.js' },
+  { input: 'src/tools/elements/index.ts', output: 'tools/elements.js' }
+];
