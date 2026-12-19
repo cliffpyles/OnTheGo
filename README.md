@@ -1,87 +1,154 @@
 # OnTheGo
 
-Lightweight developer tools that run inside a web page, for devices where the browser's own DevTools aren't available, such as iPhone, iPad, and Android. It's built to be added to CodePen pens, but it works on any page.
+[![CI](https://github.com/cliffpyles/OnTheGo/actions/workflows/ci.yml/badge.svg)](https://github.com/cliffpyles/OnTheGo/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/tag/cliffpyles/OnTheGo?sort=semver&label=release)](https://github.com/cliffpyles/OnTheGo/tags)
+[![License: MIT](https://img.shields.io/github/license/cliffpyles/OnTheGo)](LICENSE)
 
-You add one script to a page. That script captures console output and errors from the start, then loads a touch-friendly panel and the tools you ask for.
+Lightweight developer tools that run inside a web page, for phones and tablets where the browser's own DevTools aren't available.
 
-## Tools
+OnTheGo adds a touch-friendly panel to any page with one script tag. It was built for CodePen pens viewed on iPhone, iPad, and Android, but it works on any site.
 
-- **Console** shows `console.*` output, uncaught errors, unhandled promise rejections, and failed resource loads, including everything that happened before the panel loaded. It has a JavaScript prompt that runs code in the page.
-- **Elements** shows the DOM as a tree. Pick an element by tapping it on the page, then see its matched CSS rules, computed styles, box model, and attributes. You can edit its inline style, attributes, and text.
+## Table of contents
 
-Planned: **Network** (`fetch` and XHR requests), **Storage** (localStorage, sessionStorage, and cookies), and **Info** (viewport, pixel ratio, user agent, media queries, and feature support).
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Tools](#tools)
+- [Writing a tool](#writing-a-tool)
+- [Browser support](#browser-support)
+- [Known limitations](#known-limitations)
+- [Contributing](#contributing)
+- [License](#license)
 
-## Using it
+## Features
 
-Add the bootstrap script before the page's own scripts:
+- **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
+- **Elements**: a DOM tree, tap-to-pick, matched CSS rules, computed styles, the box model, and editable attributes.
+- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
+- **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
+- **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
+- **Isolated**: the panel renders in a Shadow DOM, so page CSS doesn't affect it and its CSS doesn't affect the page.
+- **Small and dependency-free**: each tool is one plain script, loaded only when you ask for it.
+
+## Quick start
+
+Add this tag before your page's own scripts:
 
 ```html
-<script src="https://your-host/path/bootstrap.js?otg.tools=console,elements"></script>
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.0/dist/bootstrap.js?otg.tools=console,elements,network"></script>
 ```
 
-In CodePen, add the bootstrap URL under **Settings → JS → Add External Scripts/Pens**. CodePen loads external scripts before the pen's own JavaScript, which is what early capture needs.
+Open the page on your phone and tap the floating button.
 
-### Getting the files
+## Installation
 
-The built files are in `dist/` on each release tag (`v0.1.0`, `v0.2.0`, …). The `main` branch holds only source code, so link to a tag rather than to `main`. Any host that serves the tag's files works. For example, jsDelivr serves files straight from GitHub tags:
+Each release is a git tag (`v0.2.0` and so on) whose `dist/` folder holds the built files. The `main` branch holds only source code, so always point at a tag. See [all releases](https://github.com/cliffpyles/OnTheGo/tags).
 
+### Option 1: from a CDN
+
+[jsDelivr](https://www.jsdelivr.com/) serves files straight from this repository's tags, so there's nothing to download or host:
+
+```html
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.0/dist/bootstrap.js?otg.tools=console,elements,network"></script>
 ```
-https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.1.0/dist/bootstrap.js?otg.tools=console,elements
-```
 
-Each tag contains:
+Replace `v0.2.0` with the release you want. Pin an exact version, so a pen keeps working the same way until you choose to upgrade.
 
-| File | Role |
-| --- | --- |
-| `dist/bootstrap.js` | The only file a page references. It reads configuration, starts capturing right away, keeps the tool registry, and loads the other files. |
-| `dist/wrapper.js` | The shared panel: a floating button and a resizable bottom sheet with one tab per tool, plus helpers that tools use. |
-| `dist/tools/<id>.js` | One file per tool. |
+### Option 2: self-hosted
 
-Each file is a self-contained classic script with no dependencies.
+Download the built files from a release and serve them from your own site.
 
-### Where the other files come from
+1. Download the release archive, for example [v0.2.0.zip](https://github.com/cliffpyles/OnTheGo/archive/refs/tags/v0.2.0.zip), or clone the tag:
 
-The bootstrap script loads the wrapper and tools from the same base URL it was loaded from. If it came from `https://example.com/onthego/bootstrap.js`, it loads `https://example.com/onthego/wrapper.js` and `https://example.com/onthego/tools/console.js`. Keep the files in the same layout and nothing else needs configuring. OnTheGo makes no assumptions about how the files are delivered.
+   ```bash
+   git clone --depth 1 --branch v0.2.0 https://github.com/cliffpyles/OnTheGo.git
+   ```
 
-Two parameters cover setups where that doesn't fit:
+2. Copy the `dist/` folder to your server, keeping its layout (`bootstrap.js`, `wrapper.js`, and `tools/`).
+3. Reference `bootstrap.js` from your page:
 
-- `otg.base=<url>` loads every other file from a different base.
-- `otg.src.<name>=<url>` loads one file from its own URL. `<name>` is `wrapper` or a tool id, for example `otg.src.console=https://…/console.js`. This works for hosts that give each file an unrelated URL.
+   ```html
+   <script src="/onthego/bootstrap.js?otg.tools=console,elements,network"></script>
+   ```
 
-If the bootstrap code is pasted inline instead of loaded from a URL, there's no base to resolve against, so `otg.base` or `otg.src.*` is required.
+To build the files yourself instead, see [Contributing](#contributing).
+
+### In CodePen
+
+Open **Settings → JS → Add External Scripts/Pens** and paste either URL above. CodePen loads external scripts before the pen's own JavaScript, which is what early capture needs.
+
+### How the other files are found
+
+`bootstrap.js` loads `wrapper.js` and the tools from the same folder it was loaded from, whichever option you use. If it came from `https://example.com/onthego/bootstrap.js`, it loads `https://example.com/onthego/wrapper.js` and `https://example.com/onthego/tools/console.js`. Keep the files together and nothing else needs configuring.
+
+If the files can't sit together, use `otg.base` or `otg.src.<name>`; see [Configuration](#configuration).
+
+## Usage
+
+- Tap the floating button to open the panel, and drag the button to move it. A red badge counts errors that arrived while the panel was closed.
+- Drag the handle at the top of the panel to resize it.
+- Switch tools with the tabs. The panel remembers its size, the launcher's position, and the last tab.
+
+To open the panel from code, call `OnTheGo.ui.open()`, or `OnTheGo.ui.open('network')` for a specific tool.
 
 ## Configuration
 
-Every parameter starts with `otg.`. Other query parameters are ignored, so cache busters and the page's own parameters never change OnTheGo's behavior.
+Configuration lives in query parameters, and every parameter starts with `otg.`. Parameters without the prefix are ignored, so cache busters and the page's own parameters never change OnTheGo's behavior.
 
-Put parameters on the bootstrap script's URL. The same parameters on the page's own URL override them, which lets you turn something on for one visit.
+Put parameters on the `bootstrap.js` URL. The same parameters on the page's own URL override them, which lets you turn something on for a single visit.
 
 | Parameter | Example | Effect |
 | --- | --- | --- |
-| `otg.tools` | `otg.tools=console,elements` | Tools to load, in tab order. Default: `console`. |
+| `otg.tools` | `otg.tools=console,elements,network` | Tools to load, in tab order. Default: `console`. |
 | `otg.open` | `otg.open=1`, `otg.open=elements` | Opens the panel at startup, optionally on a given tool. |
-| `otg.launcher` | `otg.launcher=hidden` | Hides the floating button. Open the panel with `?otg.open=1` or `OnTheGo.ui.open()`. `0`, `false`, `no`, `off`, and `hide` work too. |
-| `otg.base` | `otg.base=https://…/onthego/` | Base URL for the other files. |
-| `otg.src.<name>` | `otg.src.console=https://…` | URL for one file. |
+| `otg.launcher` | `otg.launcher=hidden` | Hides the floating button. `0`, `false`, `no`, `off`, and `hide` also work. |
+| `otg.base` | `otg.base=https://example.com/onthego/` | Loads the other files from this folder. |
+| `otg.src.<name>` | `otg.src.console=https://…/console.js` | Loads one file from its own URL. `<name>` is `wrapper` or a tool id. |
 
-A note on CodePen: pens run inside an iframe, and the editor and full-page views don't pass the outer page's query string into it, so page parameters usually only take effect in debug view. Parameters on the script URL work in every view.
+If the bootstrap code is pasted inline rather than loaded from a URL, there's no folder to load from, so `otg.base` or `otg.src.*` is required.
 
-## Using the panel
+> [!NOTE]
+> CodePen runs pens inside an iframe, and its editor and full-page views don't pass the outer page's query string into it. Page-URL parameters usually only take effect in CodePen's debug view. Parameters on the script URL work in every view.
 
-- Tap the floating button to open the panel, and drag the button to move it. A red badge counts errors that arrived while the panel was closed.
-- Drag the handle at the top of the panel to resize it. The panel stays above the on-screen keyboard.
-- **Console:** filter by level or text, tap objects to expand them, and tap `(…)` to run a getter. Type JavaScript at the bottom and tap **Run**, or press Enter. Enter inserts a newline while brackets are still open. Up and Down arrows on a hardware keyboard step through history. Top-level `await` works. Curly quotes and dashes from iOS smart punctuation are repaired when they cause a syntax error.
-- **Elements:** tap **Pick**, then tap something on the page. The panel steps aside while you pick, and you can drag your finger to move the highlight before lifting it. The tap doesn't reach the page's own handlers. In the tree, tap a row to select it and tap the arrow to expand it. The breadcrumb selects ancestors. **Show** scrolls the page so the element sits in the area above the panel, and **$0** logs the element to the console. The selected element is always available as `$0` at the console prompt. Elements logged in the console have a ⌖ button that opens them here.
-  - **Styles** lists the rules that match, ordered by specificity and then source order, and strikes through declarations that lose the cascade. The ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read, and the panel says how many it skipped.
-  - **Computed** shows common properties first. Filter, or tap **Show all** for the rest.
-  - **Box** shows margin, border, padding, and content sizes, plus position and layout facts.
-  - **Attributes** lets you edit, add, and remove attributes, and edit text when the element only contains text.
+## Tools
 
-The panel's size, launcher position, last tab, console history, and the last Elements view are saved in `localStorage` under keys that start with `onthego:`.
+### Console
+
+Shows everything the page logs, including what happened before the panel loaded.
+
+- Filter by level or text. Tap objects to expand them, and tap `(…)` to run a getter.
+- Supports `%c` styling, `console.group`, `console.table`, `console.dir`, `console.count`, and `console.assert`.
+- Type JavaScript at the bottom and tap **Run** or press Enter. Enter adds a newline while brackets are still open, and top-level `await` works. Up and Down on a hardware keyboard step through history.
+- Curly quotes and dashes from iOS smart punctuation are repaired when they cause a syntax error.
+- Elements logged to the console have a ⌖ button that opens them in the Elements tool.
+
+### Elements
+
+Inspect and edit the page's DOM.
+
+- Tap **Pick**, then tap something on the page. You can drag your finger to move the highlight before lifting it, and the tap doesn't reach the page's own handlers.
+- Browse the tree, including open shadow roots. The breadcrumb selects ancestors.
+- **Show** scrolls the page so the element sits above the panel. **$0** logs it to the console, and the selected element is always available as `$0` at the prompt.
+- **Styles** lists matching rules by specificity and source order, strikes through declarations that lose the cascade, and lets you edit the inline style.
+- **Computed** shows common properties first; filter or tap **Show all** for the rest.
+- **Box** shows margin, border, padding, and content sizes, plus layout facts.
+- **Attributes** lets you edit, add, and remove attributes, and edit text when the element only contains text.
+
+### Network
+
+Lists requests made with `fetch` and `XMLHttpRequest`, including those made before the panel loaded.
+
+- Each row shows status, method, name, time, size, and type. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted.
+- Filter by type (**Fetch**, **XHR**), show only **Failed** requests, or filter by URL.
+- Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
+
+Requests are captured only when `network` is in `otg.tools`. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
 
 ## Writing a tool
 
-At runtime, a tool is a single classic script that calls `OnTheGo.register`. This plain JavaScript works on its own:
+A tool is a single classic script that registers itself with `OnTheGo.register`:
 
 ```js
 (function () {
@@ -97,102 +164,109 @@ At runtime, a tool is a single classic script that calls `OnTheGo.register`. Thi
       ctx.ui.addStyle('.ex { padding: 8px; }', 'tool:example');
       container.appendChild(ctx.ui.h('div', { class: 'ex' }, 'Hello'));
     },
-    show(container, ctx) {},  // optional: tab became visible
-    hide(container, ctx) {}   // optional: tab was hidden
+    show(container, ctx) {},  // optional: the tab became visible
+    hide(container, ctx) {}   // optional: the tab was hidden
   });
 })();
 ```
 
-Serve it as `tools/example.js` next to the other files (or point `otg.src.example` at it) and add `example` to `otg.tools`. The tool renders inside the wrapper's Shadow DOM, so add styles with `ctx.ui.addStyle`. Page CSS can't reach them, and they can't reach the page.
+Serve it as `tools/example.js` next to the other files, or point `otg.src.example` at it, and add `example` to `otg.tools`. The tool renders inside the panel's Shadow DOM, so add styles with `ctx.ui.addStyle`.
 
-To add a tool to this repository, write it in TypeScript under `src/tools/<id>/`, with `index.ts` as the entry point, and add the entry to `scripts/entries.ts`. The build bundles each entry into one file, so a tool can be split into modules in the source and still ship as a single script. Tools must not depend on each other at runtime; shared helpers come through `ctx`.
-
-`ctx` provides:
+### The `ctx` object
 
 | Member | Purpose |
 | --- | --- |
 | `ctx.capture.all()` | Every record captured so far: `{ id, time, type, level, … }`. Types include `console`, `error`, `rejection`, `resource-error`, `onthego`, and `repl`. |
 | `ctx.capture.subscribe(fn)` | Calls `fn(record)` for each new record. Returns an unsubscribe function. |
 | `ctx.capture.add(record)` | Adds a record. |
-| `ctx.settings.get(key, fallback)` / `.set(key, value)` | Per-tool storage, namespaced under `onthego:tool:<id>:`. |
-| `ctx.events.on(name, fn)` / `.emit(name, data)` | An event bus shared by all tools. |
-| `ctx.config` | The merged configuration, with the `otg.` prefix removed (`ctx.config.tools`). |
-| `ctx.ui.h(tag, attrs, children)` | Small DOM builder. |
+| `ctx.settings.get(key, fallback)`, `.set(key, value)` | Per-tool storage in `localStorage`, under `onthego:tool:<id>:`. |
+| `ctx.events.on(name, fn)`, `.emit(name, data)` | An event bus shared by all tools. |
+| `ctx.config` | The configuration, with the `otg.` prefix removed (`ctx.config.tools`). |
+| `ctx.ui.h(tag, attrs, children)` | A small DOM builder. |
 | `ctx.ui.inspect(value, { raw, expand })` | Expandable, DevTools-style rendering of any value. |
-| `ctx.ui.addStyle(css, key)` | Adds a stylesheet to the shadow root once per key. |
+| `ctx.ui.addStyle(css, key)` | Adds a stylesheet to the panel once per key. |
 | `ctx.ui.isOwn(node)` | True for OnTheGo's own elements, so inspectors can skip them. |
 | `ctx.ui.addLayer()` | A full-viewport layer above the page and below the panel, for overlays. It ignores pointer events; children can opt back in. |
-| `ctx.ui.visibleArea()` | `{ top, bottom }` of the viewport area the panel doesn't cover. |
+| `ctx.ui.visibleArea()` | `{ top, bottom }` of the part of the viewport the panel doesn't cover. |
 | `ctx.ui.open(id)`, `close()`, `toggle()`, `select(id)`, `isOpen()` | Panel control. |
 
-`ctx.ui` is available from `mount` onward; in `install` the wrapper may not have loaded yet. The same API is on `window.OnTheGo` (`OnTheGo.capture`, `OnTheGo.ui`, `OnTheGo.version`, and so on).
+`ctx.ui` is available from `mount` onward; during `install` the panel may not have loaded yet. The same API is on `window.OnTheGo`, along with `OnTheGo.version` and `OnTheGo.network`, the request log (`entries()` and `subscribe(fn)`), which is `null` unless `network` is in `otg.tools`.
 
 ### Events
 
 | Event | Sent by | Meaning |
 | --- | --- | --- |
-| `ui:open`, `ui:close` | wrapper | The panel opened or closed. Data: `{ tool }`. |
+| `ui:open`, `ui:close` | the panel | The panel opened or closed. Data: `{ tool }`. |
 | `elements:select` | any tool | Show the given element in the Elements tool and open it. |
 
-## Development
+## Browser support
 
-You need Node.js 22.18 or later, which runs the TypeScript build scripts directly.
+OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on Android. It should also work in current desktop browsers. The automated tests run in headless Chromium at a phone-sized viewport; Safari, Firefox, and real devices aren't part of them.
+
+## Known limitations
+
+- **Console:** `let` and `const` typed at the prompt don't carry over to the next entry, because each entry is evaluated separately; use `var` or assign to `window`. If the browser's own DevTools are attached, they show OnTheGo's file as the source of console calls. The most recent 1000 records are kept.
+- **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read. Selecting an element sets the global `window.$0`.
+- **Network:** only `fetch` and `XMLHttpRequest` are captured, not images, scripts, stylesheets, WebSockets, `sendBeacon`, or requests made by service workers. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 300 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
+
+## Contributing
+
+Contributions are welcome. Development needs Node.js 22.18 or later.
 
 ```bash
+git clone https://github.com/cliffpyles/OnTheGo.git
+cd OnTheGo
 npm ci
+npx playwright install chromium
+npm run dev
 ```
+
+`npm run dev` rebuilds `dist/` on every change and serves the demo page at `/demo/index.html`.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Rebuilds `dist/` on every change and serves the demo page at `/demo/index.html`. |
-| `npm run build` | Builds `dist/`: one classic script per entry in `scripts/entries.ts`. |
-| `npm run typecheck` | Type-checks source, scripts, and tests. |
+| `npm run build` | Builds `dist/`, one classic script per entry in `scripts/entries.ts`. |
+| `npm run typecheck` | Type-checks the source, scripts, and tests. |
 | `npm test` | Runs all tests. |
-| `npm run coverage` | Runs all tests and enforces coverage thresholds. |
+| `npm run coverage` | Runs all tests and enforces the coverage thresholds. |
 | `npm run lint:commits` | Checks every commit message against Conventional Commits. |
-
-Tests run in two Vitest projects:
-
-- **unit** (`tests/unit/`) runs in jsdom, for logic that doesn't need layout.
-- **browser** (`tests/browser/`) runs in headless Chromium through Playwright, at a phone-sized 390 × 844 viewport, for anything that depends on layout, scrolling, real CSS, or pointer and touch events.
-
-The first time, install the browser with `npx playwright install chromium`. To use a Chromium that's already installed, set `OTG_CHROMIUM_PATH` to its executable.
-
-Coverage must reach 90% of statements, lines, and functions and 85% of branches, both overall and in every file, or `npm run coverage` fails.
 
 ### Project layout
 
 | Path | Contents |
 | --- | --- |
-| `src/bootstrap/` | Configuration, early capture, settings, events, the tool registry, and the loader. |
-| `src/wrapper/` | The panel shell, its styles, and the value inspector. |
-| `src/tools/<id>/` | One folder per tool. |
-| `src/shared/` | Small DOM helpers that are bundled into each file that uses them. |
-| `src/types.ts` | The runtime contract between files: the shape of `window.OnTheGo`. |
+| `src/bootstrap/` | Configuration, early capture of console output, errors, and requests, settings, events, the tool registry, and the loader. |
+| `src/wrapper/` | The panel and the value inspector. |
+| `src/tools/<id>/` | One folder per tool; `index.ts` is its entry point. |
+| `src/shared/` | Small DOM helpers, bundled into each file that uses them. |
+| `src/types.ts` | The contract between files: the shape of `window.OnTheGo`. |
 | `scripts/` | The build, dev server, commit linter, and release scripts. |
-| `tests/` | Unit and browser tests, plus shared helpers. |
-| `demo/index.html` | A page that exercises early capture and the tools. |
+| `tests/unit/`, `tests/browser/` | Tests that run in jsdom, and tests that run in headless Chromium. |
+| `demo/` | A page that exercises every tool. |
 
-### Commits and releases
+To add a tool, create `src/tools/<id>/index.ts` and add an entry to `scripts/entries.ts`. A tool can be split into modules in the source and still ship as a single file. Tools must not depend on each other at runtime; shared helpers come through `ctx`.
+
+### Tests
+
+- **Unit tests** (`tests/unit/`) run in jsdom, for logic that doesn't need layout.
+- **Browser tests** (`tests/browser/`) run in headless Chromium through Playwright, at a 390 × 844 viewport, for anything that depends on layout, scrolling, real CSS, or touch and pointer events. To use a Chromium that's already installed, set `OTG_CHROMIUM_PATH` to its executable.
+
+Coverage must reach 90% of statements, lines, and functions and 85% of branches, both overall and in every file.
+
+### Commit messages
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope)!: subject`, where `type` is one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`. CI rejects commits that don't follow it.
 
-Every push to `main` that passes CI (commit linting, type checking, tests with coverage, and the build) is released automatically:
+### Releases
 
-1. The version comes from the commits since the previous release, following semantic versioning: a breaking change (`!` or a `BREAKING CHANGE:` footer) bumps major, a `feat` bumps minor, and anything else bumps patch. Before 1.0.0, a breaking change bumps minor instead, so leaving 0.x is a deliberate decision. The first release is `0.1.0`.
-2. CI builds `dist/` with that version, commits it (with the version in `package.json`) on top of the tested commit, and tags that commit `vX.Y.Z`.
-3. Only the tag is pushed. The release commit isn't on any branch, so `main` never contains `dist/`.
+Every push to `main` that passes CI is released automatically, with a version that follows [semantic versioning](https://semver.org):
+
+1. The version comes from the commits since the previous release: a breaking change (`!` or a `BREAKING CHANGE:` footer) bumps major, a `feat` bumps minor, and anything else bumps patch. Before 1.0.0, a breaking change bumps minor instead.
+2. CI builds `dist/`, commits it on top of the tested commit, and tags that commit `vX.Y.Z`.
+3. Only the tag is pushed, so `main` never contains `dist/`.
 
 `node scripts/release.ts --dry-run` shows what the next release would be without changing anything.
 
-## Known limits
-
-- `let` and `const` declarations typed at the prompt don't persist between runs. Use `var` or assign to `window`. This happens because the prompt evaluates each entry separately.
-- Wrapping `console` makes the browser's own DevTools, if attached, show OnTheGo's file as the source of console calls.
-- Records are kept in a buffer of the most recent 1000.
-- The Elements tool can't pick elements inside cross-origin iframes or closed shadow roots.
-- Selecting an element sets the global `window.$0`.
-
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © Cliff Pyles
