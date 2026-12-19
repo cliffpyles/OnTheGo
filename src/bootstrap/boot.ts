@@ -4,6 +4,7 @@ import { createCapture, installConsoleCapture, installErrorCapture } from './cap
 import { createEvents, createSettings, STORAGE_PREFIX } from './services.ts';
 import { createRegistry } from './registry.ts';
 import { loadScript } from './loader.ts';
+import { createNetworkLog, installNetworkCapture } from './network.ts';
 
 export const VERSION: string = typeof __OTG_VERSION__ === 'string' ? __OTG_VERSION__ : '0.0.0-development';
 
@@ -45,6 +46,15 @@ export function boot(env: BootEnvironment): OnTheGoApi {
   native = installConsoleCapture(win.console, capture);
   installErrorCapture(win, capture);
 
+  // Requests are only patched when the network tool will use them.
+  const { ids, invalid } = parseTools(config.tools);
+  let network: OnTheGoApi['network'] = null;
+  if (ids.includes('network')) {
+    const log = createNetworkLog({ onListenerError: (err) => internalLog('warn', 'A network listener failed:', err) });
+    installNetworkCapture(win, log);
+    network = log;
+  }
+
   const report = (level: 'warn' | 'error' | 'info', message: string) => {
     capture.add({ type: 'onthego', level, message } as NewRecord);
   };
@@ -76,6 +86,7 @@ export function boot(env: BootEnvironment): OnTheGoApi {
     storagePrefix: STORAGE_PREFIX,
     nativeConsole: native,
     capture,
+    network,
     events,
     settings,
     register: registry.register,
@@ -85,7 +96,6 @@ export function boot(env: BootEnvironment): OnTheGoApi {
   } satisfies OnTheGoApi);
   win.OnTheGo = api;
 
-  const { ids, invalid } = parseTools(config.tools);
   for (const id of invalid) {
     report('warn', 'Ignored the tool name "' + id + '" (use lowercase letters, digits, dashes).');
   }

@@ -137,6 +137,30 @@ describe('boot', () => {
     expect(native.warn).toHaveBeenCalledWith('[OnTheGo]', 'An event handler for "e" failed:', expect.any(Error));
   });
 
+  it('leaves fetch and XMLHttpRequest alone unless the network tool is requested', () => {
+    const { win } = fakeWindow();
+    const fetch = vi.fn();
+    Object.assign(win, { fetch });
+    const api = boot({ win, script: fakeScript('https://cdn.example/bootstrap.js?otg.tools=console'), load: false });
+    expect(api.network).toBeNull();
+    expect(win.fetch).toBe(fetch);
+  });
+
+  it('logs requests from the start when the network tool is requested', () => {
+    const { win, console: native } = fakeWindow({ href: 'https://pen.example/p?otg.tools=console,network' });
+    const fetch = vi.fn(() => new Promise(() => {}));
+    Object.assign(win, { fetch, performance });
+    const api = boot({ win, script: null, load: false });
+    expect(win.fetch).not.toBe(fetch);
+    api.network?.subscribe(() => {
+      throw new Error('listener');
+    });
+    void win.fetch('/api/items');
+    expect(fetch).toHaveBeenCalled();
+    expect(api.network?.entries().map((e) => [e.method, e.url])).toEqual([['GET', 'https://pen.example/api/items']]);
+    expect(native.warn).toHaveBeenCalledWith('[OnTheGo]', 'A network listener failed:', expect.any(Error));
+  });
+
   it('falls back to native log when the console has no warn method', () => {
     const { win, console: native } = fakeWindow();
     delete (win.console as unknown as Record<string, unknown>).warn;

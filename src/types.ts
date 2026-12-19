@@ -80,6 +80,55 @@ export interface Capture {
   cleanStack(stack: unknown): string;
 }
 
+/** A captured body: text when it is readable and textual, otherwise a note. */
+export interface BodyPreview {
+  /** The text, possibly truncated; null when not captured. */
+  text: string | null;
+  /** Size in bytes, when known. */
+  size: number | null;
+  truncated: boolean;
+  /** Why there is no text, or what kind of body it is ("FormData", "Blob (image/png)"). */
+  note?: string;
+}
+
+export type RequestState = 'pending' | 'done' | 'error' | 'aborted';
+
+/** One fetch or XMLHttpRequest. Fields fill in as the request progresses. */
+export interface NetworkEntry {
+  id: number;
+  kind: 'fetch' | 'xhr';
+  method: string;
+  url: string;
+  /** Epoch milliseconds when the request started. */
+  time: number;
+  /** performance.now() when the request started. */
+  start: number;
+  requestHeaders: Array<[string, string]>;
+  requestBody: BodyPreview | null;
+  state: RequestState;
+  status?: number;
+  statusText?: string;
+  /** The final URL after redirects, when it differs. */
+  responseUrl?: string;
+  responseHeaders?: Array<[string, string]>;
+  /** The response's Content-Type, without parameters. */
+  contentType?: string;
+  responseBody?: BodyPreview;
+  /** performance.now() when the response headers arrived. */
+  headersAt?: number;
+  /** performance.now() when the request finished (the body was read, or it failed). */
+  endAt?: number;
+  error?: string;
+}
+
+/** The request log the bootstrap keeps when the network tool is requested. */
+export interface NetworkLog {
+  /** Every request still in the log, oldest first. */
+  entries(): NetworkEntry[];
+  /** Calls listener with an entry when it is added and each time it changes. */
+  subscribe(listener: (entry: NetworkEntry) => void): Unsubscribe;
+}
+
 export interface Settings {
   get<T>(key: string, fallback: T): T;
   set(key: string, value: unknown): void;
@@ -159,6 +208,8 @@ export interface OnTheGoApi {
   storagePrefix: string;
   nativeConsole: Partial<Record<string, (...args: unknown[]) => void>>;
   capture: Capture;
+  /** Requests captured since startup; null unless the network tool was requested. */
+  network: NetworkLog | null;
   events: Events;
   settings(namespace: string): Settings;
   register(definition: ToolDefinition): Tool | null;
