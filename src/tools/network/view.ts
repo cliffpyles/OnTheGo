@@ -1,11 +1,14 @@
 import { h, span } from '../../shared/dom.ts';
-import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, ResourceTiming, Unsubscribe } from '../../types.ts';
+import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, ResourceTiming, SocketInfo, Unsubscribe } from '../../types.ts';
 import { parseJson } from '../../shared/json.ts';
 import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from './format.ts';
 import { editForm, replayProblem, requestOf, sendRequest, type ReplayRequest } from './replay.ts';
+import { createSocketDetail, type SocketDetail } from './socket-view.ts';
 import { CSS } from './styles.ts';
 
 export const MAX_ROWS = 500;
+/** How often an open connection's page redraws as messages arrive, in ms. */
+export const SOCKET_REDRAW = 150;
 export const KINDS = [
   { id: 'all', label: 'All' },
   { id: 'fetch', label: 'Fetch/XHR' },
@@ -15,6 +18,7 @@ export const KINDS = [
   { id: 'img', label: 'Img' },
   { id: 'font', label: 'Font' },
   { id: 'media', label: 'Media' },
+  { id: 'ws', label: 'WS' },
   { id: 'other', label: 'Other' },
   { id: 'failed', label: 'Failed' }
 ] as const;
@@ -32,7 +36,9 @@ const TYPE_NAMES: Record<NetworkEntry['kind'], string> = {
   fetch: 'fetch',
   xhr: 'XMLHttpRequest',
   resource: 'Loaded by the page',
-  document: 'The page itself'
+  document: 'The page itself',
+  websocket: 'WebSocket',
+  eventsource: 'EventSource'
 };
 
 const PHASE_NAMES = {
@@ -77,6 +83,8 @@ export function createNetworkView(
   let clearedThrough = 0;
   let openId: number | null = null;
   let editing = false;
+  let socketDetail: SocketDetail | null = null;
+  let socketTimer = 0;
   const rows = new Map<number, HTMLElement>();
   const entries = new Map<number, NetworkEntry>();
   const rawBodies = new Set<string>();
@@ -126,6 +134,7 @@ export function createNetworkView(
   }
 
   function sizeLabel(entry: NetworkEntry): string {
+    if (entry.socket) return entry.socket.total + (entry.socket.total === 1 ? ' message · ' : ' messages · ');
     const size = entry.responseBody?.size;
     const cached = isCached(entry);
     return (size != null ? formatBytes(size) + ' · ' : '') + (cached ? 'cache · ' : '');
@@ -177,7 +186,10 @@ export function createNetworkView(
     }
     empty.remove();
     updateSummary();
-    if (openId === entry.id && !editing) renderDetail(entry);
+    if (openId === entry.id && !editing) {
+      if (socketDetail?.id === entry.id) scheduleSocketUpdate();
+      else renderDetail(entry);
+    }
   }
 
   function applyFilters(): void {
@@ -251,6 +263,38 @@ export function createNetworkView(
     return section(title, children, toggle);
   }
 
+  function statusText(entry: NetworkEntry): string {
+    if (entry.status !== undefined) return `${entry.status}${entry.statusText ? ' ' + entry.statusText : ''}`;
+    if (entry.state !== 'pending') return '–';
+    return entry.socket ? 'Connecting' : 'Pending';
+  }
+
+  function closedText(closed: NonNullable<SocketInfo['closed']>): string {
+    const parts = [closed.code !== undefined ? String(closed.code) : '', closed.reason ?? ''].filter(Boolean);
+    return (parts.join(' ') || 'Closed') + (closed.clean === false ? ' (not cleanly)' : '');
+  }
+
+  function generalSection(entry: NetworkEntry): HTMLElement {
+    const socket = entry.socket;
+    return section('General', [
+      kv('URL', entry.url),
+      entry.responseUrl ? kv('Final URL', entry.responseUrl) : null,
+      socket ? null : kv('Method', entry.method),
+      kv('Status', statusText(entry), isFailed(entry) ? 'net-error' : ''),
+      entry.error ? kv(entry.state === 'aborted' ? 'Aborted' : 'Error', entry.error, 'net-error') : null,
+      socket?.closed ? kv('Closed', closedText(socket.closed)) : null,
+      socket?.protocol ? kv('Protocol', socket.protocol) : null,
+      kv('Type', TYPE_NAMES[entry.kind] + (entry.timing && entry.kind === 'resource' ? ' (' + entry.timing.initiator + ')' : '')),
+      entry.contentType ? kv('Content type', entry.contentType) : null,
+      kv('Started', new Date(entry.time).toLocaleTimeString()),
+      entry.headersAt !== undefined ? kv(socket ? 'Connected after' : 'Waiting', formatDuration(entry.headersAt - entry.start)) : null,
+      entry.endAt !== undefined
+        ? kv(socket ? 'Open for' : 'Total', formatDuration(entry.endAt - (socket ? entry.headersAt ?? entry.start : entry.start)))
+        : null,
+      entry.responseBody?.size != null ? kv('Size', formatBytes(entry.responseBody.size)) : null
+    ]);
+  }
+
   function timingSection(entry: NetworkEntry): HTMLElement {
     const timing = entry.timing as ResourceTiming;
     const phases = timing.phases;
@@ -304,9 +348,20 @@ export function createNetworkView(
     return h('div', { class: 'net-actions' }, [again, edit, problem ? h('div', { class: 'net-note net-replay-note' }, problem) : null]);
   }
 
+  /** Messages can arrive quickly, so a connection's page redraws at most every SOCKET_REDRAW ms. */
+  function scheduleSocketUpdate(): void {
+    if (socketTimer) return;
+    socketTimer = window.setTimeout(() => {
+      socketTimer = 0;
+      const entry = openId === null ? undefined : entries.get(openId);
+      if (entry && socketDetail?.id === entry.id && !editing) socketDetail.update(entry);
+    }, SOCKET_REDRAW);
+  }
+
   function renderDetail(entry: NetworkEntry): void {
     const scroll = detail.scrollTop;
     detail.textContent = '';
+    socketDetail = null;
     const back = h('button', { class: 'net-btn net-back', type: 'button', onclick: () => showList() }, '‹ Requests');
     detail.appendChild(h('div', { class: 'net-detail-head' }, [
       back,
@@ -314,23 +369,13 @@ export function createNetworkView(
     ]));
     if (entry.kind === 'fetch' || entry.kind === 'xhr') detail.appendChild(replayActions(entry));
 
-    const status = entry.status !== undefined
-      ? `${entry.status}${entry.statusText ? ' ' + entry.statusText : ''}`
-      : entry.state === 'pending' ? 'Pending' : '–';
-    const general = [
-      kv('URL', entry.url),
-      entry.responseUrl ? kv('Final URL', entry.responseUrl) : null,
-      kv('Method', entry.method),
-      kv('Status', status, isFailed(entry) ? 'net-error' : ''),
-      entry.error ? kv(entry.state === 'aborted' ? 'Aborted' : 'Error', entry.error, 'net-error') : null,
-      kv('Type', TYPE_NAMES[entry.kind] + (entry.timing && entry.kind === 'resource' ? ' (' + entry.timing.initiator + ')' : '')),
-      entry.contentType ? kv('Content type', entry.contentType) : null,
-      kv('Started', new Date(entry.time).toLocaleTimeString()),
-      entry.headersAt !== undefined ? kv('Waiting', formatDuration(entry.headersAt - entry.start)) : null,
-      entry.endAt !== undefined ? kv('Total', formatDuration(entry.endAt - entry.start)) : null,
-      entry.responseBody?.size != null ? kv('Size', formatBytes(entry.responseBody.size)) : null
-    ];
-    detail.appendChild(section('General', general));
+    if (entry.socket) {
+      socketDetail = createSocketDetail(entry, { general: generalSection, scroller: detail });
+      detail.appendChild(socketDetail.root);
+      detail.scrollTop = scroll;
+      return;
+    }
+    detail.appendChild(generalSection(entry));
     if (entry.timing) {
       detail.appendChild(timingSection(entry));
       detail.scrollTop = scroll;
@@ -372,6 +417,7 @@ export function createNetworkView(
   function showList(): void {
     openId = null;
     editing = false;
+    socketDetail = null;
     detail.hidden = true;
     detail.textContent = '';
     listView.hidden = false;
@@ -384,6 +430,9 @@ export function createNetworkView(
   return {
     open,
     back: showList,
-    destroy: unsubscribe
+    destroy() {
+      unsubscribe();
+      window.clearTimeout(socketTimer);
+    }
   };
 }

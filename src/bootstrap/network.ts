@@ -1,3 +1,4 @@
+import { installSocketCapture } from './sockets.ts';
 import type { BodyPreview, NetworkEntry, NetworkLog, RequestState, Unsubscribe } from '../types.ts';
 
 /** Requests kept in the log; older ones are dropped. */
@@ -377,12 +378,14 @@ export function installXhrCapture(win: NetWindow, log: NetworkRecorder): () => v
   };
 }
 
-/** Starts logging fetch and XMLHttpRequest. */
+/** Starts logging fetch, XMLHttpRequest, WebSocket, and EventSource. */
 export function installNetworkCapture(win: NetWindow, log: NetworkRecorder): () => void {
   const undoFetch = installFetchCapture(win, log);
   const undoXhr = installXhrCapture(win, log);
+  const undoSockets = installSocketCapture(win, log);
   return () => {
     undoFetch();
     undoXhr();
+    undoSockets();
   };
 }

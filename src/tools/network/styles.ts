@@ -52,6 +52,22 @@ export const CSS = `
     display: flex; justify-content: space-between; align-items: center;
     padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted);
   }
+  .net-msg-form { display: flex; gap: 6px; flex: 1 1 100%; }
+  .net-msg-form .net-input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; }
+  .net-msgs { font-family: var(--mono); font-size: 12px; }
+  .net-msg { display: flex; gap: 6px; padding: 4px 10px; border-top: 1px solid var(--bg3); cursor: pointer; }
+  .net-msg-dir { flex: none; width: 12px; font-weight: 700; }
+  .net-msg.sent .net-msg-dir { color: var(--c-str); }
+  .net-msg.received .net-msg-dir { color: var(--info-fg); }
+  .net-msg-body { flex: 1; min-width: 0; }
+  .net-msg-meta { display: flex; gap: 8px; color: var(--muted); font-size: 11px; }
+  .net-msg-event { color: var(--c-key); }
+  .net-msg-text {
+    margin: 2px 0 0; white-space: pre-wrap; word-break: break-all; font: inherit;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .net-msg.expanded .net-msg-text { display: block; }
+  .net-msg-binary { color: var(--muted); font-style: italic; }
   .net-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; align-items: center; }
   .net-actions .net-note { flex-basis: 100%; padding: 0; }
   .net-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }

@@ -29,7 +29,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
 - **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
-- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, plus every file the page loads.
+- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads.
 - **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
@@ -191,15 +191,16 @@ Inspect and edit the page's DOM.
 
 ### Network
 
-Lists requests made with `fetch` and `XMLHttpRequest`, and every file the page loads (the document, scripts, stylesheets, images, fonts, media, and frames), including those from before the panel loaded.
+Lists requests made with `fetch` and `XMLHttpRequest`, WebSocket and EventSource connections, and every file the page loads (the document, scripts, stylesheets, images, fonts, media, and frames), including those from before the panel loaded.
 
 - Each row shows status, method, name, time, size, and type, in the order the requests started. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted, and files served from the browser cache say so.
-- Filter by type (**Fetch/XHR**, **Doc**, **JS**, **CSS**, **Img**, **Font**, **Media**, **Other**), show only **Failed** requests, or filter by URL.
+- Filter by type (**Fetch/XHR**, **Doc**, **JS**, **CSS**, **Img**, **Font**, **Media**, **WS** for WebSocket and EventSource, **Other**), show only **Failed** requests, or filter by URL.
 - Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
 - **Replay** sends a request again with the same method, headers, and body, and **Edit and resend** lets you change any of them first. Replays go through the page's `fetch`, so they show up in the list like any other request.
+- Tap a WebSocket or EventSource connection to see its messages as they arrive, sent (↑) and received (↓), with EventSource event names and ids. Tap a long message to expand it. While a WebSocket is open you can send it a message or close it. The most recent 500 messages per connection, and the first 32 KB of each, are kept; binary messages show their type and size.
 - Tap a file the page loaded to see how long each phase took (DNS, connecting, TLS, waiting, downloading), the protocol, and its transferred and decoded size. The browser doesn't let scripts read the headers or bodies of these loads.
 
-Requests are captured only when `network` is one of the tools you choose. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
+Requests are captured only when `network` is one of the tools you choose. That keeps `fetch`, `XMLHttpRequest`, `WebSocket`, and `EventSource` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
 
 ### Storage
 

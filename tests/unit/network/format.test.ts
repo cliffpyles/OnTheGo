@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from '../../../src/tools/network/format.ts';
+import { categoryOf, clockTime, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from '../../../src/tools/network/format.ts';
 import type { NetworkEntry } from '../../../src/types.ts';
 
 const entry = (fields: Partial<NetworkEntry>): NetworkEntry => ({
@@ -78,6 +78,7 @@ describe('categories', () => {
   it('puts requests in the chip they belong to', () => {
     expect(categoryOf(entry({ kind: 'xhr' }))).toBe('fetch');
     expect(categoryOf(entry({ kind: 'document' }))).toBe('doc');
+    expect([categoryOf(entry({ kind: 'websocket' })), categoryOf(entry({ kind: 'eventsource' }))]).toEqual(['ws', 'ws']);
     expect(['a.mjs', 'b.css', 'c.JPG', 'd.woff2', 'e.mp4', 'f.html', 'g'].map((name) => categoryOf(resource('https://x.example/' + name + '?v=1'))))
       .toEqual(['js', 'css', 'img', 'font', 'media', 'doc', 'other']);
     expect(['script', 'img', 'image', 'video', 'iframe', 'link', 'css'].map((i) => categoryOf(resource('https://x.example/x', i))))
@@ -95,5 +96,12 @@ describe('categories', () => {
     expect(isCached(entry({ timing: timing('img') }))).toBe(false);
     expect(isCached(entry({ timing: timing('img', { transferSize: 0, decodedSize: 0 }) }))).toBe(false);
     expect(isCached(entry({}))).toBe(false);
+  });
+});
+
+describe('clockTime', () => {
+  it('shows the time of day to the millisecond', () => {
+    expect(clockTime(new Date(2026, 0, 2, 3, 4, 5, 6).getTime())).toBe('03:04:05.006');
+    expect(clockTime(new Date(2026, 0, 2, 23, 59, 59, 999).getTime())).toBe('23:59:59.999');
   });
 });

@@ -108,13 +108,44 @@ export interface ResourceTiming {
   phases: { redirect: number; dns: number; connect: number; tls: number; waiting: number; download: number } | null;
 }
 
+/** One message on a WebSocket or EventSource connection. */
+export interface SocketMessage {
+  dir: 'sent' | 'received';
+  /** Epoch milliseconds. */
+  time: number;
+  /** The text, possibly truncated; null for binary data. */
+  text: string | null;
+  /** Size in bytes, when known. */
+  size: number | null;
+  truncated: boolean;
+  /** What kind of binary data it was ("Blob", "ArrayBuffer"). */
+  note?: string;
+  /** For EventSource: the event type, when it isn't "message", and the event id. */
+  event?: string;
+  lastEventId?: string;
+}
+
+/** What a WebSocket or EventSource connection has done so far. */
+export interface SocketInfo {
+  /** The subprotocol the server chose (WebSocket only). */
+  protocol: string;
+  /** The most recent messages, oldest first. */
+  messages: SocketMessage[];
+  /** How many messages there have been, including ones no longer kept. */
+  total: number;
+  /** Set once the connection has closed. */
+  closed?: { code?: number; reason?: string; clean?: boolean };
+  /** Lets the panel act on the live connection while it is open. */
+  controls?: { send?(text: string): void; close(): void };
+}
+
 /**
  * One request: a fetch or XMLHttpRequest (fields fill in as it progresses),
  * or a resource or the document, as reported by Resource Timing once loaded.
  */
 export interface NetworkEntry {
   id: number;
-  kind: 'fetch' | 'xhr' | 'resource' | 'document';
+  kind: 'fetch' | 'xhr' | 'resource' | 'document' | 'websocket' | 'eventsource';
   method: string;
   url: string;
   /** Epoch milliseconds when the request started. */
@@ -139,6 +170,8 @@ export interface NetworkEntry {
   error?: string;
   /** Resource and document loads only. */
   timing?: ResourceTiming;
+  /** WebSocket and EventSource connections only. */
+  socket?: SocketInfo;
 }
 
 /** The request log the bootstrap keeps when the network tool is requested. */

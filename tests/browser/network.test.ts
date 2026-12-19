@@ -1,6 +1,6 @@
 import { BODY_TEXT_LIMIT, createNetworkLog, type NetworkRecorder, type NewEntry } from '../../src/bootstrap/network.ts';
-import { createNetworkView, MAX_ROWS, type NetworkView } from '../../src/tools/network/view.ts';
-import type { NetworkEntry, ResourceTiming } from '../../src/types.ts';
+import { createNetworkView, MAX_ROWS, SOCKET_REDRAW, type NetworkView } from '../../src/tools/network/view.ts';
+import type { NetworkEntry, ResourceTiming, SocketMessage } from '../../src/types.ts';
 import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
 
 interface Harness extends UiHarness {
@@ -452,5 +452,138 @@ describe('replaying requests', () => {
     } finally {
       window.fetch = real;
     }
+  });
+});
+
+describe('WebSocket and EventSource connections', () => {
+  const socketEntry = (h: Harness, fields: Partial<NewEntry> = {}) => h.request({
+    kind: 'websocket', url: 'wss://socket.example/live', start: 2000, socket: { protocol: '', messages: [], total: 0 }, ...fields
+  });
+  const message = (dir: 'sent' | 'received', text: string | null, extra: Partial<SocketMessage> = {}): SocketMessage => ({
+    dir, time: new Date(2026, 11, 19, 14, 3, 9, 42).getTime(), text, size: text === null ? 8 : text.length, truncated: false, ...extra
+  });
+  const flush = () => new Promise((r) => setTimeout(r, SOCKET_REDRAW + 20));
+
+  it('lists connections under WS with their message count', () => {
+    const h = setup();
+    h.request();
+    const ws = socketEntry(h);
+    socketEntry(h, { kind: 'eventsource', url: 'https://api.example/stream', start: 2100 });
+    ws.socket!.messages.push(message('sent', 'hi'));
+    ws.socket!.total = 1;
+    h.log.update(ws, { status: 101 });
+    h.$('.net-chip[data-kind="ws"]').click();
+    expect(h.visibleRows()).toEqual(['live', 'stream']);
+    expect(h.$$('.net-row:not(.filtered) .net-size').map((n) => n.textContent)).toEqual(['1 message · websocket', '0 messages · eventsource']);
+    expect(h.$$('.net-row:not(.filtered) .net-status').map((n) => n.textContent)).toEqual(['101', '…']);
+  });
+
+  it('shows messages as they arrive, and sends and closes while open', async () => {
+    const h = setup();
+    const sent: string[] = [];
+    const closed = vi.fn();
+    const ws = socketEntry(h);
+    const socket = ws.socket!;
+    socket.controls = { send: (text) => sent.push(text), close: closed };
+    h.view.open(ws.id);
+    expect(h.$('.net-detail').textContent).toContain('StatusConnecting');
+    expect(h.$('.net-messages').textContent).toContain('No messages yet.');
+    expect(h.$('.net-detail').textContent).not.toContain('Request headers');
+
+    socket.protocol = 'chat';
+    socket.messages.push(message('sent', '{"op":"subscribe"}'), message('received', null, { note: 'ArrayBuffer' }));
+    socket.total = 2;
+    h.log.update(ws, { status: 101, statusText: 'Switching Protocols', headersAt: 2050 });
+    // Redraws are batched.
+    expect(h.$('.net-messages').textContent).toContain('No messages yet.');
+    await flush();
+    expect(h.$('.net-detail').textContent).toContain('Protocolchat');
+    expect(h.$('.net-detail').textContent).toContain('Connected after50 ms');
+    expect(h.$('.net-section-title', ).textContent).toBe('General');
+    expect(h.$$('.net-msg').map((m) => [m.className, m.querySelector('.net-msg-dir')?.textContent, m.querySelector('.net-msg-time')?.textContent]))
+      .toEqual([['net-msg sent', '↑', '14:03:09.042'], ['net-msg received', '↓', '14:03:09.042']]);
+    expect(h.$$('.net-msg')[1]?.textContent).toContain('ArrayBuffer · 8 B');
+
+    const input = h.$<HTMLInputElement>('.net-msg-input');
+    input.value = 'hello';
+    h.$('.net-msg-send').click();
+    expect([sent, input.value]).toEqual([['hello'], '']);
+    h.$('.net-msg-send').click();
+    expect(sent).toEqual(['hello']);
+    input.value = 'kept while redrawing';
+    socket.messages.push(message('received', 'x'.repeat(400)));
+    socket.total = 3;
+    h.log.update(ws, {});
+    await flush();
+    expect(h.$<HTMLInputElement>('.net-msg-input').value).toBe('kept while redrawing');
+    const long = h.$$('.net-msg')[2] as HTMLElement;
+    long.click();
+    expect(long.classList.contains('expanded')).toBe(true);
+    h.log.update(ws, {});
+    await flush();
+    expect(h.$$('.net-msg')[2]?.classList.contains('expanded')).toBe(true);
+    h.$$('.net-msg')[2]?.click();
+    expect(h.$$('.net-msg')[2]?.classList.contains('expanded')).toBe(false);
+
+    h.$('.net-socket-close').click();
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it('reports a send that fails, and hides the controls once closed', async () => {
+    const h = setup();
+    const ws = socketEntry(h);
+    ws.socket!.controls = { send: () => { throw new DOMException('Still in CONNECTING state.'); }, close: () => {} };
+    h.view.open(ws.id);
+    const input = h.$<HTMLInputElement>('.net-msg-input');
+    input.value = 'too early';
+    h.$('.net-msg-send').click();
+    expect(input.value).toBe('too early');
+    ws.socket!.controls.send = () => { throw 'plain'; };
+    h.$('.net-msg-send').click();
+    expect(input.value).toBe('too early');
+
+    delete ws.socket!.controls;
+    ws.socket!.closed = { code: 1006, reason: '', clean: false };
+    h.log.update(ws, { state: 'error', error: 'The connection failed or was closed with an error', endAt: 2600, headersAt: 2100 });
+    await flush();
+    expect(h.$('.net-socket-controls').hidden).toBe(true);
+    const text = h.$('.net-detail').textContent ?? '';
+    expect(text).toContain('Closed1006 (not cleanly)');
+    expect(text).toContain('Open for500 ms');
+    expect(h.$('.net-row .net-status').textContent).toBe('failed');
+  });
+
+  it('says how many messages were dropped, and names EventSource events', () => {
+    const h = setup();
+    const es = socketEntry(h, { kind: 'eventsource', url: 'https://api.example/stream', state: 'done' });
+    es.socket!.messages.push(message('received', 'up', { event: 'price', lastEventId: '7' }), message('received', ''));
+    es.socket!.total = 600;
+    es.socket!.closed = { reason: 'Closed by the page' };
+    h.view.open(es.id);
+    expect(h.$$('.net-msg-form')).toEqual([]);
+    expect(h.$('.net-messages .net-section-title').textContent).toBe('Messages (the last 2 of 600)');
+    expect(h.$$('.net-msg-event').map((e) => e.textContent)).toEqual(['price']);
+    expect(h.$('.net-msg-id').textContent).toBe('id 7');
+    expect(h.$$('.net-msg-text').map((e) => e.textContent)).toEqual(['up', '(empty)']);
+    expect(h.$('.net-detail').textContent).toContain('ClosedClosed by the page');
+    expect(h.$('.net-detail').textContent).toContain('Status–');
+    h.view.back();
+    es.socket!.closed = {};
+    h.view.open(es.id);
+    expect(h.$('.net-detail').textContent).toContain('ClosedClosed');
+  });
+
+  it('stops redrawing a connection once you leave it', async () => {
+    const h = setup();
+    const ws = socketEntry(h);
+    h.view.open(ws.id);
+    h.log.update(ws, {});
+    h.view.back();
+    await flush();
+    expect(h.$('.net-detail').hidden).toBe(true);
+    h.view.open(ws.id);
+    h.log.update(ws, {});
+    h.view.destroy();
+    await flush();
   });
 });

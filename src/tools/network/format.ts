@@ -40,7 +40,7 @@ export function durationOf(entry: NetworkEntry): number | null {
   return end === undefined ? null : end - entry.start;
 }
 
-export type Category = 'fetch' | 'doc' | 'js' | 'css' | 'img' | 'font' | 'media' | 'other';
+export type Category = 'fetch' | 'doc' | 'js' | 'css' | 'img' | 'font' | 'media' | 'ws' | 'other';
 
 const BY_EXTENSION: Array<[RegExp, Category]> = [
   [/\.(m?js|cjs)$/, 'js'],
@@ -68,6 +68,7 @@ const BY_INITIATOR: Record<string, Category> = {
 export function categoryOf(entry: NetworkEntry): Category {
   if (entry.kind === 'fetch' || entry.kind === 'xhr') return 'fetch';
   if (entry.kind === 'document') return 'doc';
+  if (entry.kind === 'websocket' || entry.kind === 'eventsource') return 'ws';
   let path = '';
   try {
     path = new URL(entry.url).pathname.toLowerCase();
@@ -88,4 +89,11 @@ export function typeLabel(entry: NetworkEntry): string {
 /** Whether a resource came from the browser's cache (nothing was transferred, but there was a body). */
 export function isCached(entry: NetworkEntry): boolean {
   return !!entry.timing && entry.timing.transferSize === 0 && entry.timing.decodedSize > 0;
+}
+
+/** A time of day to the millisecond, 24-hour: "14:03:09.042". */
+export function clockTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + pad(d.getMilliseconds(), 3);
 }
