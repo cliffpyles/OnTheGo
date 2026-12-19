@@ -1,14 +1,20 @@
 import { h, span } from '../../shared/dom.ts';
-import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, Unsubscribe } from '../../types.ts';
+import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, ResourceTiming, Unsubscribe } from '../../types.ts';
 import { parseJson } from '../../shared/json.ts';
-import { durationOf, formatBytes, formatDuration, isFailed, splitUrl, statusLabel } from './format.ts';
+import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from './format.ts';
 import { CSS } from './styles.ts';
 
-export const MAX_ROWS = 300;
+export const MAX_ROWS = 500;
 export const KINDS = [
   { id: 'all', label: 'All' },
-  { id: 'fetch', label: 'Fetch' },
-  { id: 'xhr', label: 'XHR' },
+  { id: 'fetch', label: 'Fetch/XHR' },
+  { id: 'doc', label: 'Doc' },
+  { id: 'js', label: 'JS' },
+  { id: 'css', label: 'CSS' },
+  { id: 'img', label: 'Img' },
+  { id: 'font', label: 'Font' },
+  { id: 'media', label: 'Media' },
+  { id: 'other', label: 'Other' },
   { id: 'failed', label: 'Failed' }
 ] as const;
 type Kind = (typeof KINDS)[number]['id'];
@@ -20,6 +26,22 @@ export interface NetworkView {
   back(): void;
   destroy(): void;
 }
+
+const TYPE_NAMES: Record<NetworkEntry['kind'], string> = {
+  fetch: 'fetch',
+  xhr: 'XMLHttpRequest',
+  resource: 'Loaded by the page',
+  document: 'The page itself'
+};
+
+const PHASE_NAMES = {
+  redirect: 'Redirects',
+  dns: 'DNS lookup',
+  connect: 'Connecting',
+  tls: 'TLS',
+  waiting: 'Waiting for the server',
+  download: 'Downloading'
+} as const;
 
 const PLAIN_INPUT = { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false' };
 
@@ -70,7 +92,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
   const clear = h('button', { class: 'net-btn net-clear', type: 'button', onclick: () => clearAll() }, 'Clear');
   const toolbar = h('div', { class: 'net-toolbar' }, [filterInput, ...chips, clear]);
   const summary = h('div', { class: 'net-summary', role: 'status' });
-  const empty = h('div', { class: 'net-empty' }, 'No requests yet. Requests made with fetch or XMLHttpRequest show up here.');
+  const empty = h('div', { class: 'net-empty' }, 'No requests yet. Requests and the files the page loads show up here.');
   const list = h('div', { class: 'net-list' }, [empty]);
   const listView = h('div', { class: 'net', 'data-view': 'list' }, [toolbar, summary, list]);
   const detail = h('div', { class: 'net-detail', 'data-view': 'detail', hidden: true });
@@ -86,34 +108,52 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
   // ---------------------------------------------------------------------------
 
   function matches(entry: NetworkEntry): boolean {
-    if (kind === 'failed' ? !isFailed(entry) : kind !== 'all' && entry.kind !== kind) return false;
+    if (kind === 'failed' ? !isFailed(entry) : kind !== 'all' && categoryOf(entry) !== kind) return false;
     return !text || entry.url.toLowerCase().includes(text);
+  }
+
+  function sizeLabel(entry: NetworkEntry): string {
+    const size = entry.responseBody?.size;
+    const cached = isCached(entry);
+    return (size != null ? formatBytes(size) + ' · ' : '') + (cached ? 'cache · ' : '');
   }
 
   function buildRow(entry: NetworkEntry): HTMLElement {
     const { name, location } = splitUrl(entry.url);
     const state = isFailed(entry) ? 'failed' : entry.state === 'pending' ? 'pending' : 'done';
-    const size = entry.responseBody?.size;
     const row = h('div', { class: 'net-row ' + state, 'data-id': String(entry.id), role: 'button', tabindex: '0' }, [
       span('net-status', statusLabel(entry)),
       span('net-method', entry.method),
       span('net-name', name),
       span('net-time', formatDuration(durationOf(entry))),
       span('net-loc', location),
-      span('net-size', (size != null ? formatBytes(size) + ' · ' : '') + entry.kind)
+      span('net-size', sizeLabel(entry) + typeLabel(entry))
     ]);
     row.title = entry.url;
     row.classList.toggle('filtered', !matches(entry));
     return row;
   }
 
+  /** Resource loads are reported when they finish, so new rows go in order of when they started. */
+  function insertRow(row: HTMLElement, entry: NetworkEntry): void {
+    let before: Element | null = null;
+    for (let other = list.lastElementChild; other?.classList.contains('net-row'); other = other.previousElementSibling) {
+      if ((entries.get(Number((other as HTMLElement).dataset.id)) as NetworkEntry).start <= entry.start) break;
+      before = other;
+    }
+    list.insertBefore(row, before);
+  }
+
   function render(entry: NetworkEntry): void {
     if (entry.id <= clearedThrough) return;
-    entries.set(entry.id, entry);
-    const row = buildRow(entry);
     const existing = rows.get(entry.id);
-    if (existing) existing.replaceWith(row);
-    else list.appendChild(row);
+    const row = buildRow(entry);
+    if (existing) {
+      existing.replaceWith(row);
+    } else {
+      insertRow(row, entry);
+      entries.set(entry.id, entry);
+    }
     rows.set(entry.id, row);
     // Drop the oldest rows beyond the limit.
     for (const [id, old] of rows) {
@@ -198,6 +238,23 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
     return section(title, children, toggle);
   }
 
+  function timingSection(entry: NetworkEntry): HTMLElement {
+    const timing = entry.timing as ResourceTiming;
+    const phases = timing.phases;
+    const phaseRows = phases
+      ? (Object.keys(PHASE_NAMES) as Array<keyof typeof PHASE_NAMES>)
+        .filter((key) => phases[key] > 0 || key === 'waiting' || key === 'download')
+        .map((key) => kv(PHASE_NAMES[key], formatDuration(phases[key])))
+      : [note('The server doesn’t allow the timing breakdown to be read (no Timing-Allow-Origin header).')];
+    return section('Timing and size', [
+      ...phaseRows,
+      timing.protocol ? kv('Protocol', timing.protocol) : null,
+      kv('Transferred', isCached(entry) ? 'From the cache' : formatBytes(timing.transferSize)),
+      kv('Body', formatBytes(timing.encodedSize) + (timing.decodedSize !== timing.encodedSize ? ' (' + formatBytes(timing.decodedSize) + ' decoded)' : '')),
+      note('Headers and bodies of files the page loads itself aren’t visible to scripts. Sizes are 0 for cross-origin files unless the server sends Timing-Allow-Origin.')
+    ]);
+  }
+
   function renderDetail(entry: NetworkEntry): void {
     const scroll = detail.scrollTop;
     detail.textContent = '';
@@ -216,7 +273,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
       kv('Method', entry.method),
       kv('Status', status, isFailed(entry) ? 'net-error' : ''),
       entry.error ? kv(entry.state === 'aborted' ? 'Aborted' : 'Error', entry.error, 'net-error') : null,
-      kv('Type', entry.kind === 'xhr' ? 'XMLHttpRequest' : 'fetch'),
+      kv('Type', TYPE_NAMES[entry.kind] + (entry.timing && entry.kind === 'resource' ? ' (' + entry.timing.initiator + ')' : '')),
       entry.contentType ? kv('Content type', entry.contentType) : null,
       kv('Started', new Date(entry.time).toLocaleTimeString()),
       entry.headersAt !== undefined ? kv('Waiting', formatDuration(entry.headersAt - entry.start)) : null,
@@ -224,6 +281,11 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
       entry.responseBody?.size != null ? kv('Size', formatBytes(entry.responseBody.size)) : null
     ];
     detail.appendChild(section('General', general));
+    if (entry.timing) {
+      detail.appendChild(timingSection(entry));
+      detail.scrollTop = scroll;
+      return;
+    }
 
     detail.appendChild(section('Request headers', [
       ...headerRows(entry.requestHeaders),

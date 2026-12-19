@@ -1,6 +1,6 @@
 import { BODY_TEXT_LIMIT, createNetworkLog, type NetworkRecorder, type NewEntry } from '../../src/bootstrap/network.ts';
 import { createNetworkView, MAX_ROWS, type NetworkView } from '../../src/tools/network/view.ts';
-import type { NetworkEntry } from '../../src/types.ts';
+import type { NetworkEntry, ResourceTiming } from '../../src/types.ts';
 import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
 
 interface Harness extends UiHarness {
@@ -49,6 +49,11 @@ function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRe
     })
   };
 }
+
+const timing = (initiator: string, fields: Partial<ResourceTiming> = {}): ResourceTiming => ({
+  initiator, protocol: 'h2', transferSize: 1300, encodedSize: 1000, decodedSize: 4000,
+  phases: { redirect: 0, dns: 5, connect: 10, tls: 4, waiting: 30, download: 12 }, ...fields
+});
 
 const done = (fields: Partial<NetworkEntry> = {}): Partial<NetworkEntry> => ({
   state: 'done', status: 200, statusText: 'OK', contentType: 'application/json',
@@ -114,19 +119,20 @@ describe('request list', () => {
       .toEqual([[true, '404'], [true, 'failed'], [true, 'aborted']]);
   });
 
-  it('filters by kind, failure, and URL text', () => {
+  it('filters by category, failure, and URL text', () => {
     const h = setup();
     h.log.update(h.request({ url: 'https://api.example/users' }), done());
     h.log.update(h.request({ kind: 'xhr', url: 'https://api.example/Orders' }), done({ status: 500 }));
-    h.request({ url: 'https://cdn.example/app.css' });
+    h.request({ kind: 'resource', url: 'https://cdn.example/app.css', state: 'done', timing: timing('link') });
     const chip = (kind: string) => h.$(`.net-chip[data-kind="${kind}"]`);
-    chip('xhr').click();
-    expect(h.visibleRows()).toEqual(['Orders']);
-    expect(chip('xhr').getAttribute('aria-pressed')).toBe('true');
+    chip('css').click();
+    expect(h.visibleRows()).toEqual(['app.css']);
+    expect(chip('css').getAttribute('aria-pressed')).toBe('true');
     expect(chip('all').getAttribute('aria-pressed')).toBe('false');
-    expect(h.$('.net-summary').textContent).toBe('1 of 3 requests · 15 B');
+    expect(h.$('.net-summary').textContent).toBe('1 of 3 requests · 0 B');
     chip('fetch').click();
-    expect(h.visibleRows()).toEqual(['users', 'app.css']);
+    expect(h.visibleRows()).toEqual(['users', 'Orders']);
+    expect(chip('fetch').textContent).toBe('Fetch/XHR');
     chip('failed').click();
     expect(h.visibleRows()).toEqual(['Orders']);
     chip('all').click();
@@ -308,5 +314,55 @@ describe('request details', () => {
     h.log.update(other, done({ status: 500 }));
     expect(h.$('.net-detail-title').textContent).toBe('GET items');
     expect(h.panel.textContent).toContain('Status200 OK');
+  });
+});
+
+describe('resources the page loads', () => {
+  const resource = (h: Harness, url: string, start: number, fields: Partial<NewEntry> = {}) => h.request({
+    kind: 'resource', url, start, state: 'done', endAt: start + 50, headersAt: start + 30,
+    responseBody: { text: null, size: 1000, truncated: false, note: 'Loaded by the page: the body isn’t visible to scripts' },
+    timing: timing('script'), ...fields
+  });
+
+  it('lists resources in the order they started, with their size, cache, and initiator', () => {
+    const h = setup();
+    h.request({ url: 'https://api.example/late', start: 500 });
+    resource(h, 'https://cdn.example/app.js', 100);
+    resource(h, 'https://cdn.example/logo.png', 200, { timing: timing('img', { transferSize: 0 }) });
+    resource(h, 'https://cdn.example/zz', 900, { status: 404, timing: timing('other') });
+    expect(h.visibleRows()).toEqual(['app.js', 'logo.png', 'late', 'zz']);
+    expect(h.$$('.net-row .net-size').map((n) => n.textContent)).toEqual(['1.0 kB · script', '1.0 kB · cache · img', 'fetch', '1.0 kB · other']);
+    expect(h.$$('.net-row .net-status').map((n) => n.textContent)).toEqual(['–', '–', '…', '404']);
+    h.$('.net-chip[data-kind="img"]').click();
+    expect(h.visibleRows()).toEqual(['logo.png']);
+    h.$('.net-chip[data-kind="other"]').click();
+    expect(h.visibleRows()).toEqual(['zz']);
+  });
+
+  it('shows the timing breakdown and sizes of a resource, without headers', () => {
+    const h = setup();
+    h.view.open(resource(h, 'https://cdn.example/app.js', 100).id);
+    const text = h.$('.net-detail').textContent ?? '';
+    expect(text).toContain('TypeLoaded by the page (script)');
+    expect(text).toContain('DNS lookup5 ms');
+    expect(text).not.toContain('Redirects');
+    expect(text).toContain('Protocolh2');
+    expect(text).toContain('Transferred1.3 kB');
+    expect(text).toContain('Body1.0 kB (4.0 kB decoded)');
+    expect(text).not.toContain('Request headers');
+  });
+
+  it('says when the timing is hidden or the file came from the cache, and names the document', () => {
+    const h = setup();
+    const cached = resource(h, 'https://cdn.example/font.woff2', 100, {
+      kind: 'document', timing: timing('navigation', { phases: null, transferSize: 0, encodedSize: 10, decodedSize: 10, protocol: '' })
+    });
+    h.view.open(cached.id);
+    const text = h.$('.net-detail').textContent ?? '';
+    expect(text).toContain('TypeThe page itself');
+    expect(text).toContain('no Timing-Allow-Origin header');
+    expect(text).toContain('TransferredFrom the cache');
+    expect(text).toContain('Body10 B');
+    expect(text).not.toContain('Protocol');
   });
 });

@@ -29,7 +29,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
 - **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
-- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
+- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, plus every file the page loads.
 - **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
@@ -191,11 +191,12 @@ Inspect and edit the page's DOM.
 
 ### Network
 
-Lists requests made with `fetch` and `XMLHttpRequest`, including those made before the panel loaded.
+Lists requests made with `fetch` and `XMLHttpRequest`, and every file the page loads (the document, scripts, stylesheets, images, fonts, media, and frames), including those from before the panel loaded.
 
-- Each row shows status, method, name, time, size, and type. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted.
-- Filter by type (**Fetch**, **XHR**), show only **Failed** requests, or filter by URL.
+- Each row shows status, method, name, time, size, and type, in the order the requests started. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted, and files served from the browser cache say so.
+- Filter by type (**Fetch/XHR**, **Doc**, **JS**, **CSS**, **Img**, **Font**, **Media**, **Other**), show only **Failed** requests, or filter by URL.
 - Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
+- Tap a file the page loaded to see how long each phase took (DNS, connecting, TLS, waiting, downloading), the protocol, and its transferred and decoded size. The browser doesn't let scripts read the headers or bodies of these loads.
 
 Requests are captured only when `network` is one of the tools you choose. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
 
@@ -286,7 +287,7 @@ OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on
 - **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read. Selecting an element sets the global `window.$0`.
 - **Storage:** IndexedDB and the Cache API aren't shown. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
 - **Info:** rows a browser doesn't support are left out. Client hints, memory, connection type, and the JS heap are only reported by Chromium-based browsers. Safe-area insets are zero unless the page's viewport tag has `viewport-fit=cover`.
-- **Network:** only `fetch` and `XMLHttpRequest` are captured, not images, scripts, stylesheets, WebSockets, `sendBeacon`, or requests made by service workers. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 300 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
+- **Network:** headers and bodies are captured for `fetch` and `XMLHttpRequest` only. Files the page loads itself come from the browser's Resource Timing API, which reports them once they finish, has no headers or bodies, and hides the timing breakdown and sizes of cross-origin files unless the server sends `Timing-Allow-Origin`. Some browsers don't report their status codes. Requests made by service workers aren't listed. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 500 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
 
 ## Contributing
 

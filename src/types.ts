@@ -93,10 +93,28 @@ export interface BodyPreview {
 
 export type RequestState = 'pending' | 'done' | 'error' | 'aborted';
 
-/** One fetch or XMLHttpRequest. Fields fill in as the request progresses. */
+/** What the browser's Resource Timing API says about a load the page made itself. */
+export interface ResourceTiming {
+  /** How the load started: script, link, img, css, navigation, iframe, other… */
+  initiator: string;
+  /** The network protocol, such as "h2", when the server allows it to be read. */
+  protocol: string;
+  /** Bytes over the network (0 when served from the cache, or when hidden). */
+  transferSize: number;
+  /** Bytes of the body before and after decompression. */
+  encodedSize: number;
+  decodedSize: number;
+  /** Time spent in each phase, in ms; null when the server doesn't allow it to be read. */
+  phases: { redirect: number; dns: number; connect: number; tls: number; waiting: number; download: number } | null;
+}
+
+/**
+ * One request: a fetch or XMLHttpRequest (fields fill in as it progresses),
+ * or a resource or the document, as reported by Resource Timing once loaded.
+ */
 export interface NetworkEntry {
   id: number;
-  kind: 'fetch' | 'xhr';
+  kind: 'fetch' | 'xhr' | 'resource' | 'document';
   method: string;
   url: string;
   /** Epoch milliseconds when the request started. */
@@ -119,6 +137,8 @@ export interface NetworkEntry {
   /** performance.now() when the request finished (the body was read, or it failed). */
   endAt?: number;
   error?: string;
+  /** Resource and document loads only. */
+  timing?: ResourceTiming;
 }
 
 /** The request log the bootstrap keeps when the network tool is requested. */

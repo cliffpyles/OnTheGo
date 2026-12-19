@@ -1,7 +1,7 @@
-import type { BodyPreview, NetworkEntry, NetworkLog, Unsubscribe } from '../types.ts';
+import type { BodyPreview, NetworkEntry, NetworkLog, RequestState, Unsubscribe } from '../types.ts';
 
 /** Requests kept in the log; older ones are dropped. */
-export const NETWORK_LIMIT = 300;
+export const NETWORK_LIMIT = 500;
 /** Characters of body text kept per request and body. */
 export const BODY_TEXT_LIMIT = 256 * 1024;
 
@@ -11,7 +11,8 @@ type NetWindow = Window & typeof globalThis;
 // The log
 // ---------------------------------------------------------------------------
 
-export type NewEntry = Omit<NetworkEntry, 'id' | 'state'>;
+/** An entry before the log assigns its id; it starts pending unless it says otherwise. */
+export type NewEntry = Omit<NetworkEntry, 'id' | 'state'> & { state?: RequestState };
 
 export interface NetworkRecorder extends NetworkLog {
   start(entry: NewEntry): NetworkEntry;
@@ -41,7 +42,7 @@ export function createNetworkLog(options: { limit?: number; onListenerError?: (e
       return () => void listeners.delete(listener);
     },
     start(init) {
-      const entry: NetworkEntry = { ...init, id: nextId++, state: 'pending' };
+      const entry: NetworkEntry = { state: 'pending', ...init, id: nextId++ };
       entries.push(entry);
       if (entries.length > limit) entries.splice(0, entries.length - limit);
       notify(entry);

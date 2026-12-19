@@ -163,6 +163,29 @@ describe('boot', () => {
     expect(native.warn).toHaveBeenCalledWith('[OnTheGo]', 'A network listener failed:', expect.any(Error));
   });
 
+  it('logs the files the page loads, leaving out OnTheGo’s own', () => {
+    const entries = ['https://cdn.example/otg/wrapper.js', 'https://cdn.example/site.css'].map((name) => ({
+      entryType: 'resource', name, initiatorType: 'link', startTime: 1, duration: 1
+    }));
+    class Observer {
+      callback: (list: { getEntries(): unknown[] }) => void;
+      constructor(callback: (list: { getEntries(): unknown[] }) => void) {
+        this.callback = callback;
+      }
+      observe({ type }: { type: string }) {
+        this.callback({ getEntries: () => (type === 'resource' ? entries : []) });
+      }
+      disconnect() {}
+    }
+    for (const script of [fakeScript('https://cdn.example/otg/bootstrap.js'), null]) {
+      // Without a script URL there is no base, so nothing is left out.
+      const { win } = fakeWindow({ href: 'https://pen.example/p?otg.tools=network' });
+      Object.assign(win, { PerformanceObserver: Observer, performance });
+      const api = start({ win, script, load: false });
+      expect(api.network?.entries().map((e) => e.url)).toEqual(script ? ['https://cdn.example/site.css'] : entries.map((e) => e.name));
+    }
+  });
+
   it('falls back to native log when the console has no warn method', () => {
     const { win, console: native } = fakeWindow();
     delete (win.console as unknown as Record<string, unknown>).warn;

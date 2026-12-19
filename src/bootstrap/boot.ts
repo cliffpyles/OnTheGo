@@ -5,6 +5,7 @@ import { createEvents, createSettings, STORAGE_PREFIX } from './services.ts';
 import { createRegistry } from './registry.ts';
 import { loadScript } from './loader.ts';
 import { createNetworkLog, installNetworkCapture } from './network.ts';
+import { installResourceCapture } from './resources.ts';
 
 export const VERSION: string = typeof __OTG_VERSION__ === 'string' ? __OTG_VERSION__ : '0.0.0-development';
 
@@ -63,6 +64,8 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
   if (ids.includes('network')) {
     const log = createNetworkLog({ onListenerError: (err) => internalLog('warn', 'A network listener failed:', err) });
     installNetworkCapture(win, log);
+    // OnTheGo's own files aren't the page's business.
+    installResourceCapture(win, log, { ignore: (url) => !!base && url.startsWith(base) });
     network = log;
   }
 

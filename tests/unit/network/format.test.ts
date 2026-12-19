@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { durationOf, formatBytes, formatDuration, isFailed, splitUrl, statusLabel } from '../../../src/tools/network/format.ts';
+import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from '../../../src/tools/network/format.ts';
 import type { NetworkEntry } from '../../../src/types.ts';
 
 const entry = (fields: Partial<NetworkEntry>): NetworkEntry => ({
@@ -56,6 +56,7 @@ describe('status', () => {
 
   it('labels the status column', () => {
     expect(statusLabel(entry({}))).toBe('…');
+    expect(statusLabel(entry({ state: 'done' }))).toBe('–');
     expect(statusLabel(entry({ status: 200 }))).toBe('200');
     expect(statusLabel(entry({ state: 'error' }))).toBe('failed');
     expect(statusLabel(entry({ state: 'aborted', status: 200 }))).toBe('aborted');
@@ -65,5 +66,34 @@ describe('status', () => {
     expect(durationOf(entry({}))).toBeNull();
     expect(durationOf(entry({ headersAt: 130 }))).toBe(30);
     expect(durationOf(entry({ headersAt: 130, endAt: 180 }))).toBe(80);
+  });
+});
+
+describe('categories', () => {
+  const timing = (initiator: string, fields = {}) => ({
+    initiator, protocol: '', transferSize: 10, encodedSize: 10, decodedSize: 10, phases: null, ...fields
+  });
+  const resource = (url: string, initiator = 'other') => entry({ kind: 'resource', url, timing: timing(initiator) });
+
+  it('puts requests in the chip they belong to', () => {
+    expect(categoryOf(entry({ kind: 'xhr' }))).toBe('fetch');
+    expect(categoryOf(entry({ kind: 'document' }))).toBe('doc');
+    expect(['a.mjs', 'b.css', 'c.JPG', 'd.woff2', 'e.mp4', 'f.html', 'g'].map((name) => categoryOf(resource('https://x.example/' + name + '?v=1'))))
+      .toEqual(['js', 'css', 'img', 'font', 'media', 'doc', 'other']);
+    expect(['script', 'img', 'image', 'video', 'iframe', 'link', 'css'].map((i) => categoryOf(resource('https://x.example/x', i))))
+      .toEqual(['js', 'img', 'img', 'media', 'doc', 'other', 'other']);
+    expect(categoryOf(entry({ kind: 'resource', url: 'not a url' }))).toBe('other');
+  });
+
+  it('labels the type column', () => {
+    expect([entry({}), entry({ kind: 'xhr' }), entry({ kind: 'document' }), resource('https://x.example/a', 'img'), entry({ kind: 'resource' })].map(typeLabel))
+      .toEqual(['fetch', 'xhr', 'document', 'img', 'resource']);
+  });
+
+  it('spots resources served from the cache', () => {
+    expect(isCached(entry({ timing: timing('img', { transferSize: 0 }) }))).toBe(true);
+    expect(isCached(entry({ timing: timing('img') }))).toBe(false);
+    expect(isCached(entry({ timing: timing('img', { transferSize: 0, decodedSize: 0 }) }))).toBe(false);
+    expect(isCached(entry({}))).toBe(false);
   });
 });

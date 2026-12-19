@@ -82,7 +82,7 @@ describe('the log', () => {
     stop();
     log.start(init);
     expect(seen).toHaveLength(4);
-    expect(NETWORK_LIMIT).toBe(300);
+    expect(NETWORK_LIMIT).toBe(500);
   });
 
   it('keeps notifying when a listener throws, and reports the error', () => {
