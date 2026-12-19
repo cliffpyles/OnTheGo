@@ -1,6 +1,7 @@
 import { h, span } from '../../shared/dom.ts';
 import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, Unsubscribe } from '../../types.ts';
-import { durationOf, formatBytes, formatDuration, isFailed, parseJson, splitUrl, statusLabel } from './format.ts';
+import { parseJson } from '../../shared/json.ts';
+import { durationOf, formatBytes, formatDuration, isFailed, splitUrl, statusLabel } from './format.ts';
 import { CSS } from './styles.ts';
 
 export const MAX_ROWS = 300;

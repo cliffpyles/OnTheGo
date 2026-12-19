@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { durationOf, formatBytes, formatDuration, isFailed, parseJson, splitUrl, statusLabel } from '../../../src/tools/network/format.ts';
+import { durationOf, formatBytes, formatDuration, isFailed, splitUrl, statusLabel } from '../../../src/tools/network/format.ts';
 import type { NetworkEntry } from '../../../src/types.ts';
 
 const entry = (fields: Partial<NetworkEntry>): NetworkEntry => ({
@@ -65,20 +65,5 @@ describe('status', () => {
     expect(durationOf(entry({}))).toBeNull();
     expect(durationOf(entry({ headersAt: 130 }))).toBe(30);
     expect(durationOf(entry({ headersAt: 130, endAt: 180 }))).toBe(80);
-  });
-});
-
-describe('parseJson', () => {
-  it('parses objects, arrays, and strings', () => {
-    expect(parseJson(' {"a":[1]} ')).toEqual({ ok: true, value: { a: [1] } });
-    expect(parseJson('[1,2]')).toEqual({ ok: true, value: [1, 2] });
-    expect(parseJson('"s"')).toEqual({ ok: true, value: 's' });
-  });
-
-  it('leaves other text alone', () => {
-    expect(parseJson('')).toEqual({ ok: false });
-    expect(parseJson('42')).toEqual({ ok: false });
-    expect(parseJson('<html>')).toEqual({ ok: false });
-    expect(parseJson('{broken')).toEqual({ ok: false });
   });
 });

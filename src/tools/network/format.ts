@@ -51,13 +51,3 @@ export function durationOf(entry: NetworkEntry): number | null {
   const end = entry.endAt ?? entry.headersAt;
   return end === undefined ? null : end - entry.start;
 }
-
-export function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
-  const trimmed = text.trim();
-  if (!trimmed || !/^[[{"]/.test(trimmed)) return { ok: false };
-  try {
-    return { ok: true, value: JSON.parse(trimmed) };
-  } catch {
-    return { ok: false };
-  }
-}
