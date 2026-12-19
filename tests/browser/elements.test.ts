@@ -1,5 +1,5 @@
 import { elementAt } from '../../src/tools/elements/pick.ts';
-import { createElementsView, REFRESH_DELAY, type ElementsView } from '../../src/tools/elements/view.ts';
+import { createElementsView, HIGHLIGHT_MS, PICK_TREE_DELAY, REFRESH_DELAY, type ElementsView } from '../../src/tools/elements/view.ts';
 import { COMMON_PROPERTIES } from '../../src/tools/elements/views.ts';
 import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
 
@@ -230,6 +230,9 @@ describe('detail views', () => {
     expect(before.querySelector('.el-resolved')?.textContent).toBe('↳ rgb(1, 1, 1)');
   });
 
+  // OnTheGo's own page stylesheet isn't numbered.
+  const pageSheets = () => Array.from(document.styleSheets).filter((s) => !(s.ownerNode as Element).hasAttribute('data-onthego')).length;
+
   it('says where each computed value comes from', () => {
     const h = setup('<style>#org-p { color: rgb(9, 9, 9) } #org-c { margin: 2px }</style><div id="org-p"><p id="org-c" style="padding: 1px">x</p></div>');
     h.view.select(document.getElementById('org-c'));
@@ -241,7 +244,7 @@ describe('detail views', () => {
       const row = h.$$('.el-kv').find((r) => r.querySelector('.k')?.textContent === prop) as HTMLElement;
       return row.querySelector('.el-origin')?.textContent;
     };
-    expect(originOf('color')).toBe('inherited from div#org-p · #org-p · <style> #' + document.styleSheets.length);
+    expect(originOf('color')).toBe('inherited from div#org-p · #org-p · <style> #' + pageSheets());
     expect(originOf('margin-top')).toMatch(/^#org-c · /);
     expect(originOf('padding-left')).toBe('style attribute');
     expect(originOf('display')).toBe('browser default');
@@ -520,7 +523,7 @@ describe('detail views', () => {
 });
 
 describe('page overlay', () => {
-  it('outlines the selected element while the panel is visible', async () => {
+  it('outlines a newly selected element briefly, then leaves it uncovered', async () => {
     const h = setup('<p id="o" style="margin: 4px; padding: 3px; border: 2px solid; width: 40px">x</p>');
     const p = document.getElementById('o') as HTMLElement;
     h.view.select(p);
@@ -534,8 +537,53 @@ describe('page overlay', () => {
     expect(h.overlay('margin').style.borderTopWidth).toBe('4px');
     expect(h.overlay('label').textContent).toContain('p#o');
 
+    const later = performance.now() + HIGHLIGHT_MS + 1;
+    vi.spyOn(performance, 'now').mockReturnValue(later);
+    await frame();
+    await frame();
+    expect(content.style.display).toBe('none');
+    vi.mocked(performance.now).mockRestore();
+
+    h.view.select(p);
+    await frame();
+    expect(content.style.display).toBe('block');
     h.ui.select('other');
     expect(content.style.display).toBe('none');
+  });
+
+  it('drops the highlight as soon as an editor in the panel takes focus', async () => {
+    const h = setup('<p id="o" style="color: red">x</p>');
+    h.view.select(document.getElementById('o'));
+    h.tab('styles');
+    await frame();
+    expect(h.overlay('content').style.display).toBe('block');
+    h.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('none');
+  });
+
+  it('highlights the element of the tree row under the mouse, but not on touch', async () => {
+    const h = setup('<p>x</p>');
+    const row = h.$$('.el-row').find((r) => r.textContent?.includes('id="page"')) as HTMLElement;
+    row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'touch' }));
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('none');
+    row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('block');
+    expect(h.overlay('label').textContent).toContain('div#page');
+    h.body.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('none');
+    // Outside the tree there are no rows to hover.
+    h.tab('box');
+    h.body.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    await frame();
+    expect(h.overlay('content').style.display).toBe('none');
   });
 
   it('hides when the selection is detached or the panel closes', async () => {
@@ -570,7 +618,7 @@ describe('page overlay', () => {
 });
 
 describe('page buttons', () => {
-  it('scrolls the selected element into the area above the panel and flashes it', async () => {
+  it('scrolls the selected element into the area above the panel and highlights it', async () => {
     const h = setup('<div style="height: 3000px"></div><p id="far" style="height: 20px">far</p><div style="height: 3000px"></div>');
     const far = document.getElementById('far') as HTMLElement;
     h.view.select(far);
@@ -579,7 +627,15 @@ describe('page buttons', () => {
     const r = far.getBoundingClientRect();
     expect(r.top).toBeGreaterThanOrEqual(area.top);
     expect(r.bottom).toBeLessThanOrEqual(area.bottom);
-    expect(h.overlay('content').classList.contains('flash')).toBe(true);
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + HIGHLIGHT_MS + 1);
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('none');
+    vi.mocked(performance.now).mockRestore();
+    h.$('.el-scroll').click();
+    await frame();
+    await frame();
+    expect(h.overlay('content').style.display).toBe('block');
   });
 
   it('does nothing for a detached element', () => {
@@ -609,14 +665,14 @@ describe('page buttons', () => {
 describe('pick mode', () => {
   const TARGET = '<button id="pick-me" style="position: fixed; top: 100px; left: 100px; width: 80px; height: 40px">Tap</button>';
 
-  it('closes the panel, highlights what is under the pointer, and selects what is clicked', async () => {
+  it('keeps the panel open, highlights what is under the pointer, and selects what is clicked', async () => {
     const h = setup(TARGET);
     const target = document.getElementById('pick-me') as HTMLElement;
     const pageClick = vi.fn();
     target.addEventListener('click', pageClick);
     h.$('.el-pick').click();
     expect(h.view.picking).toBe(true);
-    expect(h.ui.isOpen()).toBe(false);
+    expect(h.ui.isOpen()).toBe(true);
     expect(h.$('.el-pick').getAttribute('aria-pressed')).toBe('true');
     expect(h.ui.root.querySelector<HTMLElement>('.el-banner')?.style.display).toBe('flex');
 
@@ -678,7 +734,7 @@ describe('pick mode', () => {
     expect(h.view.selected).toBeNull();
   });
 
-  it('stops with Escape, the Pick button, or by reopening the panel', () => {
+  it('stops with Escape, the Pick button, switching tools, or closing the panel', () => {
     const h = setup(TARGET);
     h.view.startPick();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
@@ -692,8 +748,42 @@ describe('pick mode', () => {
     expect(h.view.picking).toBe(false);
 
     h.view.startPick();
-    h.ui.open();
+    h.ui.select('other');
     expect(h.view.picking).toBe(false);
+
+    h.ui.select('elements');
+    h.view.startPick();
+    h.ui.close();
+    expect(h.view.picking).toBe(false);
+    expect(h.ui.root.querySelector<HTMLElement>('.el-banner')?.style.display).toBe('none');
+  });
+
+  it('expands the tree to the element under the finger and marks its row', async () => {
+    const h = setup('<section><div><span id="deep" style="position: fixed; top: 200px; left: 20px; width: 40px; height: 20px">d</span></div></section>');
+    const deep = document.getElementById('deep') as HTMLElement;
+    expect(labels(h).some((l) => l?.includes('id="deep"'))).toBe(false);
+    h.view.startPick();
+    deep.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, ...center(deep) }));
+    deep.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, ...center(deep) }));
+    await wait(PICK_TREE_DELAY + 30);
+    const row = h.$('.el-row.hovered');
+    expect(row.textContent).toContain('id="deep"');
+    expect(h.view.picking).toBe(true);
+    // Stopping cancels a pending update.
+    document.body.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 1, clientY: 1 }));
+    h.view.stopPick();
+    await wait(PICK_TREE_DELAY + 30);
+    expect(h.$('.el-row.hovered').textContent).toContain('id="deep"');
+  });
+
+  it('leaves the tree alone while picking from another view', async () => {
+    const h = setup(TARGET);
+    const target = document.getElementById('pick-me') as HTMLElement;
+    h.tab('box');
+    h.view.startPick();
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, ...center(target) }));
+    await wait(PICK_TREE_DELAY + 30);
+    expect(h.$$('.el-row')).toHaveLength(0);
   });
 
   it('opens the panel without changing the selection when empty space is clicked', () => {

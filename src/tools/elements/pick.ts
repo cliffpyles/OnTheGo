@@ -30,11 +30,13 @@ export interface PickerOptions {
   onPick(el: Element | null): void;
   /** Called whenever pick mode starts or stops. */
   onChange?(active: boolean): void;
+  /** Called when the element under the finger or mouse changes while picking. */
+  onHover?(el: Element | null): void;
 }
 
 const LISTEN = { capture: true, passive: false } as const;
 
-export function createPicker({ win = window, isOwn, onPick, onChange }: PickerOptions): Picker {
+export function createPicker({ win = window, isOwn, onPick, onChange, onHover }: PickerOptions): Picker {
   let active = false;
   let hover: Element | null = null;
   const at = (x: number, y: number) => elementAt(win.document, x, y, isOwn);
@@ -45,9 +47,15 @@ export function createPicker({ win = window, isOwn, onPick, onChange }: PickerOp
     event.stopImmediatePropagation();
   }
 
+  function setHover(el: Element | null): void {
+    if (el === hover) return;
+    hover = el;
+    onHover?.(el);
+  }
+
   function track(event: Event): void {
     const t = (event as TouchEvent).touches[0];
-    if (t) hover = at(t.clientX, t.clientY);
+    if (t) setHover(at(t.clientX, t.clientY));
   }
 
   function finish(el: Element | null): void {
@@ -62,7 +70,7 @@ export function createPicker({ win = window, isOwn, onPick, onChange }: PickerOp
     touchcancel: () => {},
     mousemove: (event) => {
       const e = event as MouseEvent;
-      hover = at(e.clientX, e.clientY);
+      setHover(at(e.clientX, e.clientY));
     },
     click: (event) => {
       const e = event as MouseEvent;

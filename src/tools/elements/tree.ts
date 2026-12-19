@@ -11,8 +11,10 @@ const VOID_ELEMENTS = new Set([
 export type TreeAction = { type: 'select'; element: Element } | { type: 'render' } | null;
 
 export interface DomTree {
-  /** Builds the tree for the document, marking selected. */
-  render(selected: Element | null): HTMLElement;
+  /** Builds the tree for the document, marking selected (and hovered, the element under the picker). */
+  render(selected: Element | null, hovered?: Element | null): HTMLElement;
+  /** The element a tree row stands for (a text or comment row stands for its parent). */
+  elementOf(target: Element): Element | null;
   /** Handles a click inside a rendered tree. */
   click(target: Element): TreeAction;
   /** Expands every ancestor of el, across shadow roots, so it shows in the tree. */
@@ -108,13 +110,15 @@ export function createTree(doc: Document, isOwn: (node: unknown) => boolean): Do
     return label;
   }
 
+  let hoveredNode: Node | null = null;
+
   function buildRow(node: Node, depth: number, selected: Element | null): HTMLElement {
     const expandable = isExpandable(node);
     const open = expandable && expanded.has(node);
     const caret = span('el-caret' + (open ? ' open' : ''), expandable ? '▸' : '');
     if (expandable) toggles.add(caret);
     const row = h('div', {
-      class: 'el-row' + (node === selected ? ' selected' : ''),
+      class: 'el-row' + (node === selected ? ' selected' : '') + (node === hoveredNode ? ' hovered' : ''),
       role: 'treeitem',
       style: { paddingLeft: depth * 12 + 'px' }
     }, [caret, rowLabel(node, selected)]);
@@ -141,10 +145,12 @@ export function createTree(doc: Document, isOwn: (node: unknown) => boolean): Do
   }
 
   return {
-    render(selected) {
+    render(selected, hovered = null) {
       const tree = h('div', { class: 'el-tree', role: 'tree' });
       const frag = doc.createDocumentFragment();
+      hoveredNode = hovered;
       walk(doc.documentElement, 0, frag, selected);
+      hoveredNode = null;
       tree.appendChild(frag);
       return tree;
     },
@@ -167,6 +173,13 @@ export function createTree(doc: Document, isOwn: (node: unknown) => boolean): Do
       }
       const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
       return element ? { type: 'select', element } : null;
+    },
+
+    elementOf(target) {
+      const row = target.closest('.el-row');
+      const node = row ? rowNodes.get(row) : undefined;
+      if (!node) return null;
+      return node.nodeType === 1 ? (node as Element) : node.nodeType === 11 ? (node as ShadowRoot).host : node.parentElement;
     },
 
     reveal(el) {

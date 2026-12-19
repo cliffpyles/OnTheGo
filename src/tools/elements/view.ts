@@ -21,6 +21,14 @@ export type ViewId = (typeof VIEWS)[number]['id'];
 
 /** How long page changes settle before the panel redraws. */
 export const REFRESH_DELAY = 300;
+/**
+ * How long the box model stays drawn over a newly selected element. Like
+ * desktop DevTools, the highlight is brief, so it doesn't cover the
+ * element while its styles are edited.
+ */
+export const HIGHLIGHT_MS = 1500;
+/** How often the tree follows the element under the picker. */
+export const PICK_TREE_DELAY = 120;
 
 export interface ElementsView {
   select(el: Element | null, options?: { keepScroll?: boolean }): void;
@@ -58,6 +66,11 @@ export function createElementsView(
   let treeDirty = true;
   let detailsDirty = true;
   let refreshTimer = 0;
+  let pickTreeTimer = 0;
+  let highlightUntil = 0;
+  /** The element of the tree row under the mouse. */
+  let hovered: Element | null = null;
+  const now = () => win.performance.now();
   const computed: ComputedState = { filter: '', showAll: false };
   const styles: StylesState = { notice: null };
   const html: HtmlState = { deleted: null };
@@ -80,7 +93,7 @@ export function createElementsView(
     const rect = selected.getBoundingClientRect();
     const span = area.bottom - area.top;
     win.scrollBy(0, rect.top - (area.top + span / 2 - Math.min(rect.height, span) / 2));
-    overlay.flash();
+    highlight();
   });
 
   const logButton = iconButton(ICON_CONSOLE, 'Log to the console as $0', { className: 'el-log' });
@@ -105,6 +118,19 @@ export function createElementsView(
     if (action?.type === 'render') renderTree();
     else if (action?.type === 'select') select(action.element, { keepScroll: true });
   });
+  // A mouse over a tree row highlights its element, as in desktop DevTools.
+  // Touch has no hover: a tap selects, which highlights briefly.
+  body.addEventListener('pointerover', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    hovered = view === 'tree' ? tree.elementOf(event.target as Element) : null;
+  });
+  body.addEventListener('pointerleave', () => {
+    hovered = null;
+  });
+  // Editing a style or attribute should show the element as it is.
+  body.addEventListener('focusin', () => {
+    highlightUntil = 0;
+  });
 
   container.appendChild(h('div', { class: 'el' }, [
     h('div', { class: 'el-toolbar' }, [pickButton, crumbs, scrollButton, logButton]),
@@ -115,7 +141,11 @@ export function createElementsView(
   const overlay = createOverlay({
     ui,
     win,
-    target: () => (picker.active ? picker.hover : selected),
+    target: () => {
+      if (picker.active) return picker.hover;
+      if (hovered) return hovered;
+      return now() < highlightUntil ? selected : null;
+    },
     active: () => visible || picker.active,
     onCancel: () => stopPick()
   });
@@ -130,7 +160,14 @@ export function createElementsView(
     onChange(active) {
       overlay.showBanner(active);
       updateButtons();
-      if (!active && !visible) overlay.hide();
+      if (!active) {
+        win.clearTimeout(pickTreeTimer);
+        pickTreeTimer = 0;
+        if (!visible) overlay.hide();
+      }
+    },
+    onHover() {
+      if (!pickTreeTimer && visible && view === 'tree') pickTreeTimer = win.setTimeout(followPick, PICK_TREE_DELAY);
     }
   });
 
@@ -138,12 +175,22 @@ export function createElementsView(
   // Rendering
   // ---------------------------------------------------------------------------
 
-  function renderTree(): void {
+  function renderTree(hover: Element | null = null): void {
     const scroll = body.scrollTop;
     body.textContent = '';
-    body.appendChild(tree.render(selected));
+    body.appendChild(tree.render(selected, hover));
     body.scrollTop = scroll;
     treeDirty = false;
+  }
+
+  /** While picking, expands the tree to the element under the finger or mouse and marks its row. */
+  function followPick(): void {
+    pickTreeTimer = 0;
+    const el = picker.hover;
+    if (!el || !visible || view !== 'tree') return;
+    tree.reveal(el);
+    renderTree(el);
+    scrollRowIntoView('.el-row.hovered');
   }
 
   function renderDetails(): void {
@@ -174,7 +221,11 @@ export function createElementsView(
   }
 
   function scrollSelectedRowIntoView(): void {
-    const row = body.querySelector<HTMLElement>('.el-row.selected');
+    scrollRowIntoView('.el-row.selected');
+  }
+
+  function scrollRowIntoView(selector: string): void {
+    const row = body.querySelector<HTMLElement>(selector);
     if (!row) return;
     // Measure from the scroll container: the row's offsetParent is further out.
     const rowRect = row.getBoundingClientRect();
@@ -221,6 +272,12 @@ export function createElementsView(
       if (view === 'tree' && !options.keepScroll) scrollSelectedRowIntoView();
     }
     updateButtons();
+    highlight();
+  }
+
+  /** Draws the selected element's box model for HIGHLIGHT_MS. */
+  function highlight(): void {
+    highlightUntil = selected ? now() + HIGHLIGHT_MS : 0;
     overlay.start();
   }
 
@@ -237,8 +294,10 @@ export function createElementsView(
 
   function startPick(): void {
     if (picker.active) return;
+    // The panel stays open, as DevTools does: pick in the page above it.
+    highlightUntil = 0;
+    hovered = null;
     picker.start();
-    ui.close();
     overlay.start();
   }
 
@@ -301,13 +360,16 @@ export function createElementsView(
     },
     hide() {
       visible = false;
-      if (!picker.active) overlay.hide();
+      hovered = null;
+      stopPick();
+      overlay.hide();
     },
     destroy() {
       stopPick();
       observer.disconnect();
       offOpen();
       win.clearTimeout(refreshTimer);
+      win.clearTimeout(pickTreeTimer);
       overlay.stop();
     }
   };

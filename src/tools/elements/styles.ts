@@ -43,6 +43,7 @@ export const CSS = `
     cursor: pointer; word-break: break-word;
   }
   .el-row.selected { background: var(--bg3); }
+  .el-row.hovered { box-shadow: inset 3px 0 0 var(--accent); background: var(--bg2); }
   .el-caret {
     flex: none; width: 26px; margin: -6px 0; align-self: stretch; display: flex;
     align-items: center; justify-content: center; color: var(--muted);
@@ -146,8 +147,6 @@ export const CSS = `
     text-overflow: ellipsis; box-shadow: 0 2px 6px rgba(0,0,0,.3);
   }
   .el-ov-label .dim { color: #9aa1ab; }
-  .el-ov.flash { animation: el-flash .9s ease-out 1; }
-  @keyframes el-flash { 0%, 40% { background: rgba(37,99,235,.55); } 100% { background: rgba(111,168,220,.55); } }
   .el-banner {
     position: fixed; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top));
     display: none; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 22px;

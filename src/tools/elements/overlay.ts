@@ -6,8 +6,6 @@ export interface Overlay {
   /** Draws the box model of target, or hides the overlay when target is null. */
   draw(target: Element | null): void;
   hide(): void;
-  /** Briefly highlights the content box (after scrolling to the element). */
-  flash(): void;
   showBanner(visible: boolean): void;
   /** Redraws on every animation frame while active() is true. */
   start(): void;
@@ -110,11 +108,6 @@ export function createOverlay({ ui, win = window, target, active, onCancel }: Ov
     hide,
     parts,
     banner,
-    flash() {
-      parts.content.classList.remove('flash');
-      void parts.content.offsetWidth; // restart the animation
-      parts.content.classList.add('flash');
-    },
     showBanner(visible) {
       banner.style.display = visible ? 'flex' : 'none';
     },
