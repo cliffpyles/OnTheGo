@@ -5,13 +5,15 @@ export const CSS = `
       flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 8px;
       border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none;
     }
+    .con-toolbar { gap: 4px; padding: 4px 6px; }
+    .con-toolbar .con-chip, .con-toolbar .con-filter { margin-left: 2px; }
     .con-toolbar::-webkit-scrollbar { display: none; }
     .con-filter {
       flex: 1 0 120px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px;
       border: 1px solid var(--border); background: var(--bg2); color: var(--fg);
       font: 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    .con-chip, .con-clear {
+    .con-chip {
       flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--border);
       background: var(--bg); color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 13px;
     }
@@ -69,9 +71,8 @@ export const CSS = `
       border-radius: 8px; border: 1px solid var(--border); background: var(--bg2); color: var(--fg);
       font: 16px/1.35 var(--mono);
     }
-    .con-run {
-      flex: none; height: 36px; padding: 0 14px; border-radius: 8px; border: 0;
-      background: var(--accent); color: var(--accent-fg); font-weight: 600; cursor: pointer;
-    }
+    .con-run { background: var(--accent); color: var(--accent-fg); }
+    .con-run:active { background: var(--accent); opacity: .85; }
+    @media (hover: hover) { .con-run:hover { background: var(--accent); color: var(--accent-fg); opacity: .9; } }
 `;
 

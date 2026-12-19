@@ -327,7 +327,7 @@ describe('detail views', () => {
     h.tab('html');
     h.$('.el-hide').click();
     expect(getComputedStyle(el).visibility).toBe('hidden');
-    expect([h.$('.el-hide').textContent, h.$('.el-hide').getAttribute('aria-pressed')]).toEqual(['Show', 'true']);
+    expect([h.$('.el-hide').textContent, h.$('.el-hide').getAttribute('aria-pressed')]).toEqual(['Hidden', 'true']);
     h.$('.el-hide').click();
     expect(getComputedStyle(el).visibility).toBe('visible');
     expect(h.$('.el-hide').textContent).toBe('Hide');
@@ -467,7 +467,7 @@ describe('detail views', () => {
 
     const name = h.$<HTMLInputElement>('input[aria-label="New attribute name"]');
     const value = h.$<HTMLInputElement>('input[aria-label="New attribute value"]');
-    const add = h.$('.el-attr-add .el-btn');
+    const add = h.$('.el-attr-add-btn');
     add.click();
     expect(p.attributes).toHaveLength(1);
     name.value = 'bad name';

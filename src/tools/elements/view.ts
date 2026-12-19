@@ -4,6 +4,7 @@ import { ancestors, shortLabel } from './labels.ts';
 import { createOverlay } from './overlay.ts';
 import { createPicker } from './pick.ts';
 import { CSS, ICON_PICK } from './styles.ts';
+import { ICON_CONSOLE, ICON_LOCATE, iconButton } from '../../shared/icons.ts';
 import { createTree } from './tree.ts';
 import { renderHtml, type HtmlState } from './html.ts';
 import { renderAttributes, renderBox, renderComputed, renderStyles, type ComputedState, type StylesState } from './views.ts';
@@ -65,14 +66,12 @@ export function createElementsView(
   // Layout
   // ---------------------------------------------------------------------------
 
-  const pickButton = h('button', { class: 'el-btn el-pick', type: 'button', 'aria-pressed': 'false', title: 'Pick an element on the page' });
-  pickButton.innerHTML = ICON_PICK;
-  pickButton.appendChild(doc.createTextNode('Pick'));
+  const pickButton = iconButton(ICON_PICK, 'Pick an element on the page', { className: 'el-pick', pressed: false });
   pickButton.addEventListener('click', () => (picker.active ? stopPick() : startPick()));
 
   const crumbs = h('div', { class: 'el-crumbs' });
 
-  const scrollButton = h('button', { class: 'el-btn el-scroll', type: 'button', title: 'Scroll the page to this element' }, 'Show') as HTMLButtonElement;
+  const scrollButton = iconButton(ICON_LOCATE, 'Scroll the page to this element', { className: 'el-scroll' });
   scrollButton.addEventListener('click', () => {
     if (!selected || !selected.isConnected) return;
     selected.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -84,7 +83,7 @@ export function createElementsView(
     overlay.flash();
   });
 
-  const logButton = h('button', { class: 'el-btn el-log', type: 'button', title: 'Log to the console as $0' }, '$0') as HTMLButtonElement;
+  const logButton = iconButton(ICON_CONSOLE, 'Log to the console as $0', { className: 'el-log' });
   logButton.addEventListener('click', () => {
     if (!selected) return;
     win.$0 = selected;

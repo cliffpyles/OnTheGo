@@ -1,4 +1,5 @@
 import { h, span } from '../../shared/dom.ts';
+import { ICON_COPY, iconButton } from '../../shared/icons.ts';
 import type { MountedContext } from '../../types.ts';
 import type { InfoSection } from './collect.ts';
 import { CSS } from './styles.ts';
@@ -64,7 +65,7 @@ export function createInfoView(
   let asyncRun = 0;
 
   const status = h('span', { class: 'info-status', role: 'status' });
-  const copyButton = h('button', { class: 'info-btn info-copy', type: 'button', onclick: () => void copy() }, 'Copy all');
+  const copyButton = iconButton(ICON_COPY, 'Copy all as text', { className: 'info-copy', text: 'Copy all', onClick: () => void copy() });
   const toolbar = h('div', { class: 'info-toolbar' }, [copyButton, status]);
   const body = h('div', { class: 'info-body' });
   const manual = h('textarea', { class: 'info-manual', readonly: '', rows: '8', hidden: true, 'aria-label': 'Info as text' }) as HTMLTextAreaElement;

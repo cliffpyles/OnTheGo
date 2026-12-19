@@ -1,4 +1,5 @@
 import { h, span } from '../../shared/dom.ts';
+import { ICON_CLOSE, ICON_PLUS, iconButton } from '../../shared/icons.ts';
 import {
   isInherited, markCascade, matchedRules, parseDeclarations, resolveVars, traceProperty,
   type Declaration, type MatchedRule, type Origin, type StyleBlocks
@@ -124,7 +125,7 @@ function ruleBlock(rule: MatchedRule, state: StylesState, rerender: () => void, 
     selector.appendChild(span(rule.matched[i] ? '' : 'dim', part));
   });
   const list = h('div', { class: 'el-decls' }, decls.map((decl) => declRow(decl, editing)));
-  const add = h('button', { class: 'el-rule-add', type: 'button', 'aria-label': 'Add a declaration to ' + rule.selectors.join(', ') }, '+');
+  const add = iconButton(ICON_PLUS, 'Add a declaration to ' + rule.selectors.join(', '), { className: 'el-rule-add' });
   add.addEventListener('click', () => {
     const row = h('div', { class: 'el-decl' });
     list.appendChild(row);
@@ -397,7 +398,7 @@ export function renderAttributes(body: HTMLElement, el: Element, rerender: () =>
     const input = textInput({ 'aria-label': name });
     input.value = attr.value;
     input.addEventListener('change', () => attempt(() => el.setAttribute(name, input.value)));
-    const remove = h('button', { class: 'el-btn', type: 'button', 'aria-label': 'Remove ' + name }, '×');
+    const remove = iconButton(ICON_CLOSE, 'Remove ' + name, { className: 'el-attr-remove' });
     remove.addEventListener('click', () => {
       el.removeAttribute(name);
       rerender();
@@ -407,7 +408,7 @@ export function renderAttributes(body: HTMLElement, el: Element, rerender: () =>
 
   const nameInput = textInput({ placeholder: 'name', 'aria-label': 'New attribute name' });
   const valueInput = textInput({ placeholder: 'value', 'aria-label': 'New attribute value' });
-  const add = h('button', { class: 'el-btn', type: 'button' }, 'Add');
+  const add = iconButton(ICON_PLUS, 'Add attribute', { className: 'el-attr-add-btn' });
   add.addEventListener('click', () => {
     const name = nameInput.value.trim();
     if (name && attempt(() => el.setAttribute(name, valueInput.value))) rerender();

@@ -264,13 +264,13 @@ describe('clear', () => {
     expect(clear.textContent).toBe('Tap again to clear');
     expect(clear.classList.contains('confirm')).toBe(true);
     vi.advanceTimersByTime(CONFIRM_TIMEOUT);
-    expect(clear.textContent).toBe('Clear');
+    expect(clear.getAttribute('aria-label')).toBe('Clear');
     expect(h.keys()).toEqual(['a']);
     clear.click();
     clear.click();
     expect(h.keys()).toEqual([]);
     expect(h.local.getItem('onthego:x')).toBe('1');
-    expect(clear.textContent).toBe('Clear');
+    expect(clear.getAttribute('aria-label')).toBe('Clear');
   });
 
   it('shows what could not be cleared', () => {
@@ -297,12 +297,12 @@ describe('clear', () => {
     h.view.refresh();
     h.$('.sto-clear').click();
     h.$('.sto-chip[data-area="session"]').click();
-    expect(h.$('.sto-clear').textContent).toBe('Clear');
+    expect(h.$('.sto-clear').getAttribute('aria-label')).toBe('Clear');
     h.$('.sto-chip[data-area="local"]').click();
     h.$('.sto-clear').click();
     h.open('a');
     h.$('.sto-back').click();
-    expect(h.$('.sto-clear').textContent).toBe('Clear');
+    expect(h.$('.sto-clear').getAttribute('aria-label')).toBe('Clear');
     expect(h.keys()).toEqual(['a']);
   });
 });

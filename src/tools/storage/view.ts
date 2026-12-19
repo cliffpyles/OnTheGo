@@ -1,4 +1,5 @@
 import { h, span, truncate } from '../../shared/dom.ts';
+import { ICON_BACK, ICON_CLEAR, ICON_PLUS, iconButton } from '../../shared/icons.ts';
 import { parseJson } from '../../shared/json.ts';
 import type { MountedContext } from '../../types.ts';
 import type { AreaId, StorageArea, StorageItem } from './areas.ts';
@@ -8,7 +9,8 @@ import { CSS } from './styles.ts';
 /** How often the open tab re-reads storage, in milliseconds. Pages change it without events. */
 export const REFRESH_INTERVAL = 1000;
 /** How long the Clear button waits for its second tap. */
-export const CONFIRM_TIMEOUT = 3000;
+export { CONFIRM_TIMEOUT } from '../../shared/icons.ts';
+import { CONFIRM_TIMEOUT } from '../../shared/icons.ts';
 const PREVIEW_LENGTH = 200;
 
 export interface StorageView {
@@ -79,8 +81,8 @@ export function createStorageView(
     text = filterInput.value.trim().toLowerCase();
     renderList();
   });
-  const addButton = h('button', { class: 'sto-btn sto-add', type: 'button', onclick: () => openDetail({ mode: 'new' }) }, 'Add');
-  const clearButton = h('button', { class: 'sto-btn sto-clear', type: 'button', onclick: () => clearClicked() }, 'Clear');
+  const addButton = iconButton(ICON_PLUS, 'Add an item', { className: 'sto-add', onClick: () => openDetail({ mode: 'new' }) });
+  const clearButton = iconButton(ICON_CLEAR, 'Clear', { className: 'sto-clear otg-ib-danger', onClick: () => clearClicked() });
   // Two rows, so the filter and buttons stay in view on a narrow phone.
   const areasRow = h('div', { class: 'sto-toolbar sto-areas' }, [h('div', { class: 'sto-row-areas' }, chips)]);
   const toolbar = h('div', { class: 'sto-toolbar' }, [
@@ -212,13 +214,15 @@ export function createStorageView(
     if (confirmTimer) clearTimeout(confirmTimer);
     confirmTimer = null;
     clearButton.classList.remove('confirm');
-    clearButton.textContent = 'Clear';
+    clearButton.setAttribute('aria-label', 'Clear');
+    clearButton.querySelector('.otg-ib-text')?.remove();
   }
 
   function clearClicked(): void {
     if (!confirmTimer) {
       clearButton.classList.add('confirm');
-      clearButton.textContent = 'Tap again to clear';
+      clearButton.setAttribute('aria-label', 'Tap again to clear');
+      clearButton.appendChild(h('span', { class: 'otg-ib-text' }, 'Tap again to clear'));
       confirmTimer = setTimeout(resetConfirm, CONFIRM_TIMEOUT);
       return;
     }
@@ -316,7 +320,7 @@ export function createStorageView(
 
     const title = isNew ? 'New item' : (detail as { key: string }).key || '(no name)';
     const head = h('div', { class: 'sto-detail-head' }, [
-      h('button', { class: 'sto-btn sto-back', type: 'button', 'aria-label': 'Back to the list', onclick: back }, '‹ Back'),
+      iconButton(ICON_BACK, 'Back to the list', { className: 'sto-back', onClick: back }),
       span('sto-detail-title', title)
     ]);
     keyInput = h('input', { class: 'sto-input sto-edit-key', type: 'text', 'aria-label': 'Key', ...PLAIN_INPUT }) as HTMLInputElement;

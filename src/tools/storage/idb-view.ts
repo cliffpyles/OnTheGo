@@ -5,6 +5,7 @@ import {
   clearStore, deleteDatabase, deleteRecord, describeDatabase, formatKey, listDatabases, openExisting, parseKey, putRecord,
   readRecord, readRecords, valueAsJson, type RecordEntry, type StoreInfo
 } from './idb.ts';
+import { ICON_CLEAR, ICON_DELETE, ICON_PLUS, iconButton } from '../../shared/icons.ts';
 import { confirmButton, createPaneFrame, errorMessage, PLAIN_INPUT, type PaneView } from './pane.ts';
 
 /** Records read at a time. */
@@ -127,7 +128,7 @@ export function createIndexedDbPane(host: HTMLElement, ui: UiApi, factory: IDBFa
 
   async function databaseView(db: string): Promise<Node[]> {
     const info = await describeDatabase(factory as IDBFactory, db);
-    const remove = confirmButton('Delete database', 'sto-danger sto-delete-db', () => {
+    const remove = confirmButton(ICON_DELETE, 'Delete database', 'sto-delete-db', () => {
       deleteDatabase(factory as IDBFactory, db).then(
         (result) => {
           go({ level: 'databases' });
@@ -164,8 +165,8 @@ export function createIndexedDbPane(host: HTMLElement, ui: UiApi, factory: IDBFa
     });
     records = append ? records.concat(page.records) : page.records;
     more = page.more;
-    const add = h('button', { class: 'sto-btn sto-add-record', type: 'button', onclick: () => go({ level: 'new', db, store }) }, 'Add');
-    const clear = confirmButton('Clear', 'sto-clear-store', () => {
+    const add = iconButton(ICON_PLUS, 'Add a record', { className: 'sto-add-record', onClick: () => go({ level: 'new', db, store }) });
+    const clear = confirmButton(ICON_CLEAR, 'Clear', 'sto-clear-store', () => {
       clearStore(factory as IDBFactory, db, store).then(
         () => {
           frame.setStatus('Cleared ' + store + '.');
@@ -223,7 +224,7 @@ export function createIndexedDbPane(host: HTMLElement, ui: UiApi, factory: IDBFa
     const record = await readRecord(factory as IDBFactory, db, store, key);
     if (!record) return [note('This record no longer exists.')];
     const json = valueAsJson(record.value);
-    const remove = confirmButton('Delete', 'sto-danger sto-delete-record', () => {
+    const remove = confirmButton(ICON_DELETE, 'Delete', 'sto-delete-record', () => {
       deleteRecord(factory as IDBFactory, db, store, key).then(
         () => {
           go({ level: 'store', db, store });

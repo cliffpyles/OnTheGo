@@ -31,6 +31,23 @@ export const CSS = `
     }
     button { font: inherit; color: inherit; }
 
+    /* Icon buttons (src/shared/icons.ts), shared by every tool */
+    .otg-ib {
+      flex: none; height: 36px; min-width: 36px; padding: 0 8px; border: 0; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 12px;
+    }
+    .otg-ib .otg-icon { flex: none; width: 20px; height: 20px; }
+    .otg-ib:active { background: var(--bg3); }
+    @media (hover: hover) { .otg-ib:hover { background: var(--bg3); color: var(--fg); } }
+    .otg-ib:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .otg-ib[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+    .otg-ib:disabled { opacity: .4; cursor: default; background: transparent; }
+    .otg-ib-danger { color: var(--err-fg); }
+    .otg-ib.confirm { background: var(--err-bg); color: var(--err-fg); box-shadow: inset 0 0 0 1px var(--err-border); }
+    .otg-ib-primary { color: var(--accent); }
+    .otg-sep { flex: none; width: 1px; align-self: stretch; margin: 6px 2px; background: var(--border); }
+
     .launcher {
       position: fixed; width: 48px; height: 48px; border-radius: 24px;
       border: 1px solid var(--border); background: var(--bg); color: var(--fg);
@@ -71,10 +88,7 @@ export const CSS = `
       color: var(--muted); border-bottom: 2px solid transparent; font-weight: 500;
     }
     .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
-    .close {
-      flex: none; width: 44px; min-height: 40px; border: 0; background: none; cursor: pointer;
-      font-size: 22px; line-height: 1; color: var(--muted);
-    }
+    .close { margin: 2px 4px 2px 0; }
     .panels { flex: 1; position: relative; min-height: 0; }
     .panel { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; overscroll-behavior: contain; }
     .panel * { overscroll-behavior: contain; }

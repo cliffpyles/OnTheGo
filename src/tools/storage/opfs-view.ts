@@ -5,6 +5,7 @@ import {
   canWrite, listEntries, makeDirectory, makeFile, nameProblem, readFile, removeEntry, resolvePath, rootDirectory, textOf,
   writeFile, type FsEntry
 } from './opfs.ts';
+import { icon, ICON_DELETE, ICON_DOWNLOAD, ICON_FILE_PLUS, ICON_FOLDER_PLUS, iconButton } from '../../shared/icons.ts';
 import { confirmButton, createPaneFrame, errorMessage, PLAIN_INPUT, type Crumb, type PaneView } from './pane.ts';
 
 export interface FilesPaneOptions {
@@ -103,11 +104,11 @@ export function createFilesPane(host: HTMLElement, options: FilesPaneOptions): P
       forms.replaceChildren(nameForm(label, create));
       (forms.querySelector('input') as HTMLInputElement).focus();
     };
-    const newFolder = h('button', { class: 'sto-btn sto-new-folder', type: 'button', onclick: () => showForm('Folder', (name) => makeDirectory(dir, name)) }, 'New folder');
-    const newFile = h('button', { class: 'sto-btn sto-new-file', type: 'button', onclick: () => showForm('File', (name) => makeFile(dir, name)) }, 'New file');
+    const newFolder = iconButton(ICON_FOLDER_PLUS, 'New folder', { className: 'sto-new-folder', onClick: () => showForm('Folder', (name) => makeDirectory(dir, name)) });
+    const newFile = iconButton(ICON_FILE_PLUS, 'New file', { className: 'sto-new-file', onClick: () => showForm('File', (name) => makeFile(dir, name)) });
     const actions: Node[] = [newFolder, newFile];
     if (path.length) {
-      actions.push(confirmButton('Delete folder', 'sto-danger sto-delete-folder', () => {
+      actions.push(confirmButton(ICON_DELETE, 'Delete folder', 'sto-delete-folder', () => {
         const parent = path.slice(0, -1);
         resolvePath(root, parent)
           .then((up) => removeEntry(up, path[path.length - 1] as string))
@@ -161,8 +162,9 @@ export function createFilesPane(host: HTMLElement, options: FilesPaneOptions): P
         'Modified: ' + new Date(data.lastModified).toLocaleString()
       ].join('\n'))
     ]);
-    const download = h('a', { class: 'sto-btn sto-download', href: url, download: name }, 'Download');
-    const remove = confirmButton('Delete', 'sto-danger sto-delete-file', () => {
+    const download = h('a', { class: 'otg-ib sto-download', href: url, download: name, 'aria-label': 'Download ' + name, title: 'Download ' + name },
+      [icon(ICON_DOWNLOAD), h('span', { class: 'otg-ib-text' }, 'Download')]);
+    const remove = confirmButton(ICON_DELETE, 'Delete', 'sto-delete-file', () => {
       removeEntry(dir, name).then(() => {
         go(path);
         frame.setStatus('Deleted ' + name + '.');

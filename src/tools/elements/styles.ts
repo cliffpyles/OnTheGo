@@ -64,10 +64,8 @@ export const CSS = `
   .el-source { flex: none; color: var(--muted); font-size: 11px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .el-cond { color: var(--muted); font-size: 11px; }
   .el-rule-head { align-items: flex-start; }
-  .el-rule-add {
-    flex: none; width: 28px; height: 24px; margin: -2px -4px 0 0; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer;
-  }
+  .el-rule-add { height: 28px; min-width: 28px; padding: 0 4px; margin: -5px -6px 0 0; }
+  .el-rule-add .otg-icon { width: 16px; height: 16px; }
   .el-decl { display: flex; align-items: flex-start; gap: 6px; padding-left: 2px; word-break: break-word; min-height: 26px; }
   .el-decl-toggle { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
   .el-decl-text { flex: 1; min-width: 0; cursor: text; padding: 1px 0; }
@@ -162,6 +160,5 @@ export const CSS = `
   }
 `;
 
-export const ICON_PICK =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-  'stroke-linejoin="round" aria-hidden="true"><path d="M4 4l7 17 2.5-7.5L21 11z"></path></svg>';
+/** Pointer in a box, the usual 'select an element' icon (inside a 24×24 SVG). */
+export const ICON_PICK = '<path d="M10 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v5"/><path d="M12 12l3.5 9 1.6-4.4L21.5 15z"/>';

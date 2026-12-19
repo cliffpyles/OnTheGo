@@ -4,6 +4,7 @@
  * desktop DevTools.
  */
 import { h } from '../../shared/dom.ts';
+import { ICON_DELETE, ICON_EYE, ICON_EYE_OFF, ICON_UNDO, iconButton } from '../../shared/icons.ts';
 import { shortLabel } from './labels.ts';
 
 const PLAIN_INPUT = { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false' };
@@ -131,17 +132,17 @@ export interface HtmlViewOptions {
 export function renderHtml(body: HTMLElement, el: Element, options: HtmlViewOptions): void {
   const { state, isOwn, select, rerender } = options;
 
-  const hide = h('button', {
-    class: 'el-btn el-hide', type: 'button', 'aria-pressed': String(isHidden(el)),
-    title: 'Hide with visibility: hidden, keeping its space'
-  }, isHidden(el) ? 'Show' : 'Hide') as HTMLButtonElement;
+  const hidden = isHidden(el);
+  const hide = iconButton(hidden ? ICON_EYE_OFF : ICON_EYE, hidden ? 'Show the element again' : 'Hide with visibility: hidden, keeping its space', {
+    className: 'el-hide', pressed: hidden, text: hidden ? 'Hidden' : 'Hide'
+  });
   hide.disabled = !(el as Styled).style;
   hide.addEventListener('click', () => {
     toggleHidden(el);
     rerender();
   });
 
-  const remove = h('button', { class: 'el-btn el-delete', type: 'button' }, 'Delete') as HTMLButtonElement;
+  const remove = iconButton(ICON_DELETE, 'Delete the element', { className: 'el-delete otg-ib-danger', text: 'Delete' });
   remove.disabled = !canDelete(el);
   remove.addEventListener('click', () => {
     const parent = el.parentElement;
@@ -154,7 +155,7 @@ export function renderHtml(body: HTMLElement, el: Element, options: HtmlViewOpti
 
   const deleted = state.deleted;
   if (deleted) {
-    const undo = h('button', { class: 'el-btn el-undo', type: 'button' }, 'Undo');
+    const undo = iconButton(ICON_UNDO, 'Undo delete', { className: 'el-undo', text: 'Undo' });
     undo.addEventListener('click', () => {
       state.deleted = null;
       restoreElement(deleted);

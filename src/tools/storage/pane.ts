@@ -4,11 +4,12 @@
  * that needs a second tap.
  */
 import { h } from '../../shared/dom.ts';
+import { confirmButton as sharedConfirm, ICON_REFRESH, iconButton } from '../../shared/icons.ts';
 
 export const PLAIN_INPUT = { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false' };
 
 /** How long a two-tap button waits for its second tap. */
-export const CONFIRM_TIMEOUT = 3000;
+export { CONFIRM_TIMEOUT } from '../../shared/icons.ts';
 
 export interface PaneView {
   /** Re-reads what is shown (when the tab or chip is opened). */
@@ -36,7 +37,7 @@ export interface PaneFrame {
 
 export function createPaneFrame(onRefresh: () => void): PaneFrame {
   const crumbs = h('div', { class: 'sto-crumbs' });
-  const refresh = h('button', { class: 'sto-btn sto-refresh', type: 'button', 'aria-label': 'Refresh', title: 'Refresh', onclick: onRefresh }, '↻');
+  const refresh = iconButton(ICON_REFRESH, 'Refresh', { className: 'sto-refresh', onClick: onRefresh });
   const status = h('div', { class: 'sto-status', role: 'status' });
   const body = h('div', { class: 'sto-pane-body' });
   const root = h('div', { class: 'sto-pane' }, [h('div', { class: 'sto-pane-head' }, [crumbs, refresh]), status, body]);
@@ -60,27 +61,8 @@ export function createPaneFrame(onRefresh: () => void): PaneFrame {
 }
 
 /** A button that asks for a second tap before running action. */
-export function confirmButton(label: string, className: string, action: () => void): HTMLButtonElement {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const button = h('button', { class: 'sto-btn ' + className, type: 'button' }, label) as HTMLButtonElement;
-  // Only called while waiting for the second tap, so the timer is set.
-  const reset = () => {
-    clearTimeout(timer as ReturnType<typeof setTimeout>);
-    timer = null;
-    button.classList.remove('confirm');
-    button.textContent = label;
-  };
-  button.addEventListener('click', () => {
-    if (!timer) {
-      button.classList.add('confirm');
-      button.textContent = 'Tap again to ' + label.toLowerCase();
-      timer = setTimeout(reset, CONFIRM_TIMEOUT);
-      return;
-    }
-    reset();
-    action();
-  });
-  return button;
+export function confirmButton(paths: string, label: string, className: string, action: () => void, text?: string): HTMLButtonElement {
+  return sharedConfirm(paths, label, className, action, text ?? label);
 }
 
 /** The message of anything thrown (DOMException isn't an Error everywhere). */

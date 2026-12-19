@@ -6,6 +6,7 @@
 import type { MountedContext, OnTheGoApi, Tool, UiApi } from '../types.ts';
 import { isOff } from '../bootstrap/config.ts';
 import { h, safe } from '../shared/dom.ts';
+import { ICON_CLOSE, iconButton } from '../shared/icons.ts';
 import { createInspector } from './inspector.ts';
 import { CSS, LAUNCHER_ICON } from './styles.ts';
 
@@ -116,7 +117,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
   launcher.appendChild(badge);
 
   const tabs = h('nav', { class: 'tabs', role: 'tablist' });
-  const closeButton = h('button', { class: 'close', type: 'button', 'aria-label': 'Close' }, '×');
+  const closeButton = iconButton(ICON_CLOSE, 'Close', { className: 'close' });
   const grabber = h('div', { class: 'grabber', 'aria-hidden': 'true' }, [h('span')]);
   const panels = h('div', { class: 'panels' });
   const emptyNotice = h('div', { class: 'empty' }, 'No tools loaded yet.');

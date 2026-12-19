@@ -1,5 +1,6 @@
 import type { CaptureRecord, ConsoleRecord, Level, MountedContext, ReplRecord, Unsubscribe } from '../../types.ts';
 import { h } from '../../shared/dom.ts';
+import { ICON_CLEAR, ICON_PRESERVE, ICON_RUN, iconButton, setPressed } from '../../shared/icons.ts';
 import { evaluate, isIncomplete, isThenable } from './evaluate.ts';
 import { formatArgs, locationText, stackOf, textOf } from './format.ts';
 import type { Preservation } from './preserve.ts';
@@ -69,29 +70,29 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext, p
     chips[entry.id] = chip;
     toolbar.appendChild(chip);
   }
-  const clearButton = h('button', { class: 'con-clear', type: 'button' }, 'Clear');
-  toolbar.appendChild(clearButton);
+  const clearButton = iconButton(ICON_CLEAR, 'Clear console', { className: 'con-clear' });
+  toolbar.insertBefore(clearButton, filterInput);
   let preserveButton: HTMLElement | null = null;
   if (preservation) {
     const keeper = preservation;
-    const button = h('button', {
-      class: 'con-chip con-preserve', type: 'button', 'aria-pressed': String(keeper.enabled()),
-      title: 'Keep the log when the page reloads or navigates'
-    }, 'Preserve log');
+    const button = iconButton(ICON_PRESERVE, 'Preserve log: keep messages when the page reloads or navigates', {
+      className: 'con-preserve', pressed: keeper.enabled()
+    });
     button.addEventListener('click', () => {
       keeper.setEnabled(!keeper.enabled());
-      button.setAttribute('aria-pressed', String(keeper.enabled()));
+      setPressed(button, keeper.enabled());
     });
-    toolbar.insertBefore(button, clearButton);
+    toolbar.insertBefore(button, filterInput);
     preserveButton = button;
   }
+  toolbar.insertBefore(h('span', { class: 'otg-sep' }), filterInput);
 
   const list = h('div', { class: 'con-list', role: 'log', 'aria-live': 'polite' });
   const input = h('textarea', {
     class: 'con-input', rows: '1', placeholder: 'Run JavaScript', 'aria-label': 'JavaScript to run',
     enterkeyhint: 'go', ...plainInput
   }) as HTMLTextAreaElement;
-  const runButton = h('button', { class: 'con-run', type: 'button' }, 'Run');
+  const runButton = iconButton(ICON_RUN, 'Run', { className: 'con-run otg-ib-primary' });
   const repl = h('div', { class: 'con-repl' }, [h('span', { class: 'con-prompt' }, '›'), input, runButton]);
   container.appendChild(h('div', { class: 'con' }, [toolbar, list, repl]));
 
