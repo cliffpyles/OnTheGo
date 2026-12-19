@@ -68,11 +68,16 @@ export function installResourceCapture(win: PerfWindow, log: NetworkRecorder, op
   const Observer = win.PerformanceObserver;
   if (typeof Observer !== 'function') return () => {};
   const timeOrigin = win.performance.timeOrigin || Date.now() - win.performance.now();
+  // Chrome can report the same entry more than once (the navigation entry in particular).
+  const seen = new Set<string>();
   const add = (list: PerformanceObserverEntryList) => {
     for (const t of list.getEntries() as Timing[]) {
       try {
         if (t.entryType === 'resource' && CAPTURED.has(t.initiatorType)) continue;
         if (options.ignore?.(t.name)) continue;
+        const key = t.entryType + ' ' + t.startTime + ' ' + t.name;
+        if (seen.has(key)) continue;
+        seen.add(key);
         log.start(entryFromTiming(t, timeOrigin));
       } catch {
         /* never let logging break the page */

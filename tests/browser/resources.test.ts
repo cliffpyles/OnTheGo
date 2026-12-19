@@ -67,6 +67,8 @@ describe('installResourceCapture', () => {
   it('logs the document and resources, but not fetches, XHRs, or ignored URLs', () => {
     const { win, observers } = fakeObserverWindow([
       timingEntry({ entryType: 'navigation', name: 'https://pen.example/' }),
+      // Reported twice, as Chrome sometimes does: logged once.
+      timingEntry({ entryType: 'navigation', name: 'https://pen.example/' }),
       timingEntry(),
       timingEntry({ initiatorType: 'fetch', name: 'https://api.example/a' }),
       timingEntry({ initiatorType: 'xmlhttprequest', name: 'https://api.example/b' }),
