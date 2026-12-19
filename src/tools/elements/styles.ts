@@ -77,6 +77,12 @@ export const CSS = `
   .el-decl-input { flex: 1; font-family: var(--mono); font-size: 16px; height: 32px; }
   .el-rule-error { margin-top: 4px; }
   .el-prop { color: var(--c-key); }
+  .el-decl { flex-wrap: wrap; }
+  .el-resolved { flex-basis: 100%; color: var(--muted); font-size: 11px; padding-left: 32px; margin-top: -4px; word-break: break-word; }
+  .el-decl.overridden .el-resolved, .el-decl.disabled .el-resolved { opacity: .55; }
+  .el-inherited .el-section-title { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-weight: 500; }
+  .el-origin { display: block; color: var(--muted); font-size: 11px; font-family: var(--mono); word-break: break-word; }
+  .el-origin.default { font-style: italic; }
   .el-important { color: var(--c-kw); }
   .el-textarea, .el-input {
     width: 100%; border: 1px solid var(--border); border-radius: 6px; background: var(--bg2);

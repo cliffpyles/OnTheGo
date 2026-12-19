@@ -1,5 +1,8 @@
 import { h, span } from '../../shared/dom.ts';
-import { markOverridden, matchedRules, parseDeclarations, type Declaration, type MatchedRule } from './css.ts';
+import {
+  isInherited, markCascade, matchedRules, parseDeclarations, resolveVars, traceProperty,
+  type Declaration, type MatchedRule, type Origin, type StyleBlocks
+} from './css.ts';
 import { declarationText, editDeclaration, setDeclarationEnabled, withDisabled } from './edit.ts';
 import { boxMetrics, colorSwatch, fmt, shortLabel, type Sides } from './labels.ts';
 
@@ -37,6 +40,8 @@ interface RuleEditing {
   style: CSSStyleDeclaration;
   state: StylesState;
   rerender: () => void;
+  /** Substitutes var() references with the values they have where the rule applies. */
+  resolve: (value: string) => string;
 }
 
 /** Replaces row's content with a text field for decl (or a new declaration) until it is committed or cancelled. */
@@ -72,6 +77,14 @@ function startEditing(row: HTMLElement, decl: Declaration | null, editing: RuleE
   input.focus();
 }
 
+/** For a value that uses var(), the value it works out to, shown under it. */
+function resolvedValue(value: string, resolve: ((value: string) => string) | undefined): HTMLElement | null {
+  if (!resolve || !value.includes('var(')) return null;
+  const resolved = resolve(value);
+  if (resolved === value) return null;
+  return h('span', { class: 'el-resolved' }, [span('el-resolved-arrow', '↳ '), colorSwatch(resolved), resolved]);
+}
+
 function declRow(decl: Declaration, editing?: RuleEditing): HTMLElement {
   const text = h('span', { class: 'el-decl-text' }, [
     span('el-prop', decl.prop),
@@ -81,7 +94,8 @@ function declRow(decl: Declaration, editing?: RuleEditing): HTMLElement {
     decl.important ? span('el-important', ' !important') : null,
     ';'
   ]);
-  const row = h('div', { class: 'el-decl' + (decl.overridden ? ' overridden' : '') + (decl.disabled ? ' disabled' : '') }, [text]);
+  const row = h('div', { class: 'el-decl' + (decl.overridden ? ' overridden' : '') + (decl.disabled ? ' disabled' : '') },
+    [text, resolvedValue(decl.value, editing?.resolve)]);
   if (!editing) return row;
   const toggle = h('input', {
     class: 'el-decl-toggle', type: 'checkbox', 'aria-label': (decl.disabled ? 'Turn on ' : 'Turn off ') + decl.prop
@@ -102,18 +116,18 @@ function declRow(decl: Declaration, editing?: RuleEditing): HTMLElement {
   return row;
 }
 
-function ruleBlock(rule: MatchedRule, state: StylesState, rerender: () => void): HTMLElement {
-  const editing: RuleEditing = { style: rule.style, state, rerender };
+function ruleBlock(rule: MatchedRule, state: StylesState, rerender: () => void, resolve: (value: string) => string, decls = rule.decls): HTMLElement {
+  const editing: RuleEditing = { style: rule.style, state, rerender, resolve };
   const selector = span('el-selector', '');
   rule.selectors.forEach((part, i) => {
     if (i) selector.appendChild(span('dim', ', '));
     selector.appendChild(span(rule.matched[i] ? '' : 'dim', part));
   });
-  const decls = h('div', { class: 'el-decls' }, rule.decls.map((decl) => declRow(decl, editing)));
+  const list = h('div', { class: 'el-decls' }, decls.map((decl) => declRow(decl, editing)));
   const add = h('button', { class: 'el-rule-add', type: 'button', 'aria-label': 'Add a declaration to ' + rule.selectors.join(', ') }, '+');
   add.addEventListener('click', () => {
     const row = h('div', { class: 'el-decl' });
-    decls.appendChild(row);
+    list.appendChild(row);
     startEditing(row, null, editing);
   });
   let notice: HTMLElement | null = null;
@@ -124,12 +138,56 @@ function ruleBlock(rule: MatchedRule, state: StylesState, rerender: () => void):
   return h('div', { class: 'el-rule' }, [
     rule.conditions.length ? h('div', { class: 'el-cond' }, rule.conditions.join(' › ')) : null,
     h('div', { class: 'el-rule-head' }, [selector, span('el-source', rule.source), add]),
-    decls,
+    list,
     notice
   ]);
 }
 
-/** The editable inline style, then matched rules in cascade order, each editable. */
+/** The element's parent, crossing out of a shadow root to its host. */
+export function parentOf(el: Element): Element | null {
+  if (el.parentElement) return el.parentElement;
+  const parent = el.parentNode;
+  return parent && parent.nodeType === 11 ? ((parent as ShadowRoot).host ?? null) : null;
+}
+
+/** Caches each element's inline style and matched rules for one render. */
+export function styleBlocksCache(win: ViewWindow): { blocksOf: (el: Element) => StyleBlocks; blocked: () => number; pseudoOf: (el: Element) => MatchedRule[] } {
+  const cache = new Map<Element, StyleBlocks & { pseudo: MatchedRule[] }>();
+  let blocked = 0;
+  const load = (el: Element) => {
+    let entry = cache.get(el);
+    if (!entry) {
+      const matched = matchedRules(el, win);
+      if (!cache.size) blocked = matched.blocked;
+      for (const rule of [...matched.rules, ...matched.pseudo]) rule.decls = withDisabled(rule.style, rule.decls);
+      entry = { inline: parseDeclarations(el.getAttribute('style') || ''), rules: matched.rules, pseudo: matched.pseudo };
+      cache.set(el, entry);
+    }
+    return entry;
+  };
+  return { blocksOf: load, blocked: () => blocked, pseudoOf: (el) => load(el).pseudo };
+}
+
+/** A rule-shaped stand-in for an element's style attribute, so an ancestor's inline style can be listed and edited. */
+function inlineRule(el: Element, decls: Declaration[]): MatchedRule | null {
+  const style = (el as HTMLElement).style as CSSStyleDeclaration | undefined;
+  if (!style) return null;
+  return { selectors: ['style attribute'], matched: [true], specificity: [1, 0, 0], order: -1, source: '', conditions: [], decls: withDisabled(style, decls), style };
+}
+
+function resolverFor(win: ViewWindow, el: Element, pseudo?: string): (value: string) => string {
+  let style: CSSStyleDeclaration | null = null;
+  return (value) => resolveVars(value, (name) => {
+    style ??= win.getComputedStyle(el, pseudo ?? null);
+    return style.getPropertyValue(name);
+  });
+}
+
+/**
+ * The editable inline style, the rules that match the element in cascade
+ * order, rules for its pseudo-elements, then what each ancestor passes down
+ * (inherited properties and custom properties), each editable.
+ */
 export function renderStyles(
   body: HTMLElement,
   el: Element,
@@ -137,10 +195,23 @@ export function renderStyles(
   rerender: () => void = () => {},
   state: StylesState = { notice: null }
 ): void {
-  const inline = { decls: parseDeclarations(el.getAttribute('style') || '') };
-  const { rules, blocked } = matchedRules(el, win);
-  for (const rule of rules) rule.decls = withDisabled(rule.style, rule.decls);
-  markOverridden([inline, ...rules]);
+  const cache = styleBlocksCache(win);
+  const own = cache.blocksOf(el);
+  const inline = { decls: own.inline };
+  const rules = own.rules;
+
+  // What each ancestor passes down: its inline style and rules, inherited declarations only.
+  const inheritedLevels: Array<{ owner: Element; blocks: Array<{ rule: MatchedRule; decls: Declaration[] }> }> = [];
+  for (let owner = parentOf(el); owner; owner = parentOf(owner)) {
+    const blocks = cache.blocksOf(owner);
+    const candidates = [inlineRule(owner, blocks.inline), ...blocks.rules];
+    const passed = candidates
+      .filter((rule): rule is MatchedRule => rule !== null)
+      .map((rule) => ({ rule, decls: rule.decls.filter((decl) => isInherited(decl.prop)) }))
+      .filter((block) => block.decls.length);
+    if (passed.length) inheritedLevels.push({ owner, blocks: passed });
+  }
+  markCascade([[inline, ...rules], ...inheritedLevels.map((level) => level.blocks)]);
 
   const textarea = h('textarea', {
     class: 'el-textarea', rows: '2', placeholder: 'color: red; padding: 8px', 'aria-label': 'Inline style', ...PLAIN_INPUT
@@ -152,17 +223,54 @@ export function renderStyles(
   });
   body.appendChild(section('element.style (editable)', [h('div', { class: 'el-pad' }, [textarea])]));
 
+  const resolveOwn = resolverFor(win, el);
   const list = section('Matched rules');
   if (!rules.length) list.appendChild(note('No stylesheet rules match this element.'));
-  for (const rule of rules) list.appendChild(ruleBlock(rule, state, rerender));
+  for (const rule of rules) list.appendChild(ruleBlock(rule, state, rerender, resolveOwn));
+  const blocked = cache.blocked();
   if (blocked) {
     list.appendChild(note(blocked + ' stylesheet' + (blocked === 1 ? '' : 's') +
       ' could not be read (cross-origin without CORS), so their rules are not listed.'));
   }
-  list.appendChild(note('Rules are ordered by specificity and source order. ' +
-    'Struck-through declarations lose to another one; this is an approximation. ' +
-    'Tap a declaration to edit it, the box to turn it off, or + to add one. Edits last until the page reloads.'));
   body.appendChild(list);
+
+  const pseudo = cache.pseudoOf(el);
+  let current = '';
+  let group: HTMLElement | null = null;
+  for (const rule of pseudo) {
+    const name = rule.pseudo as string;
+    if (name !== current || !group) {
+      current = name;
+      group = section('Pseudo-element ' + name);
+      body.appendChild(group);
+    }
+    markCascade([[rule]]);
+    group.appendChild(ruleBlock(rule, state, rerender, resolverFor(win, el, name)));
+  }
+
+  for (const level of inheritedLevels) {
+    const resolve = resolverFor(win, level.owner);
+    const part = section('Inherited from ' + shortLabel(level.owner));
+    part.classList.add('el-inherited');
+    for (const block of level.blocks) part.appendChild(ruleBlock(block.rule, state, rerender, resolve, block.decls));
+    body.appendChild(part);
+  }
+
+  body.appendChild(note('Rules are ordered by specificity and source order. ' +
+    'Struck-through declarations lose to another one; this is an approximation. ' +
+    'Inherited sections list only what passes down to this element. ' +
+    'Browser default styles cannot be read by a page; the Computed view shows where each value comes from. ' +
+    'Tap a declaration to edit it, the box to turn it off, or + to add one. Edits last until the page reloads.'));
+}
+
+/** Where a computed value comes from, in a few words. */
+export function originLabel(origin: Origin): string {
+  if (origin.kind === 'default') return 'browser default';
+  const where = origin.kind === 'inline'
+    ? 'style attribute'
+    : (origin.rule as MatchedRule).selectors.filter((_, i) => (origin.rule as MatchedRule).matched[i]).join(', ') +
+      ((origin.rule as MatchedRule).source ? ' · ' + (origin.rule as MatchedRule).source : '');
+  return (origin.inherited ? 'inherited from ' + shortLabel(origin.owner) + ' · ' : '') + where;
 }
 
 // --- Computed ---------------------------------------------------------------
@@ -175,6 +283,7 @@ export interface ComputedState {
 
 export function renderComputed(body: HTMLElement, el: Element, state: ComputedState, win: Window = window): void {
   const style = win.getComputedStyle(el);
+  const cache = styleBlocksCache(win as ViewWindow);
   const filter = h('input', {
     class: 'el-filter', type: 'search', placeholder: 'Filter properties', 'aria-label': 'Filter properties', ...PLAIN_INPUT
   }) as HTMLInputElement;
@@ -196,7 +305,14 @@ export function renderComputed(body: HTMLElement, el: Element, state: ComputedSt
       const value = style.getPropertyValue(prop);
       if (!value) continue;
       shown++;
-      list.appendChild(h('div', { class: 'el-kv' }, [span('k', prop), h('span', { class: 'v' }, [colorSwatch(value), value])]));
+      const origin = traceProperty(el, prop, cache.blocksOf, parentOf);
+      list.appendChild(h('div', { class: 'el-kv el-computed-row' }, [
+        span('k', prop),
+        h('span', { class: 'v' }, [
+          colorSwatch(value), value,
+          h('span', { class: 'el-origin' + (origin.kind === 'default' ? ' default' : '') }, originLabel(origin))
+        ])
+      ]));
     }
     if (!shown) list.appendChild(note('No matching properties.'));
     if (!query && !state.showAll) {

@@ -1,6 +1,12 @@
 import {
   compareSpecificity,
+  isInherited,
+  markCascade,
   markOverridden,
+  pseudoElementOf,
+  resolveVars,
+  shorthandsOf,
+  traceProperty,
   matchedRules,
   parseDeclarations,
   sheetLabel,
@@ -173,7 +179,7 @@ describe('matchedRules with sheets that cannot be read', () => {
       }
     };
     const sheet = { href: null, ownerNode: {}, cssRules: [importRule] };
-    expect(matchedRules(fakeElement([blockedSheet, sheet]))).toEqual({ rules: [], blocked: 2 });
+    expect(matchedRules(fakeElement([blockedSheet, sheet]))).toEqual({ rules: [], pseudo: [], blocked: 2 });
   });
 
   it('ignores roots whose sheet lists cannot be read', () => {
@@ -185,11 +191,102 @@ describe('matchedRules with sheets that cannot be read', () => {
         }
       })
     } as unknown as Element;
-    expect(matchedRules(el)).toEqual({ rules: [], blocked: 0 });
+    expect(matchedRules(el)).toEqual({ rules: [], pseudo: [], blocked: 0 });
   });
 
   it('skips disabled sheets', () => {
     const sheet = { disabled: true, get cssRules(): never { throw new Error('should not read'); } };
-    expect(matchedRules(fakeElement([sheet], []))).toEqual({ rules: [], blocked: 0 });
+    expect(matchedRules(fakeElement([sheet], []))).toEqual({ rules: [], pseudo: [], blocked: 0 });
+  });
+});
+
+describe('pseudoElementOf', () => {
+  it('splits off a trailing pseudo-element', () => {
+    expect(pseudoElementOf('a > b::before')).toEqual({ base: 'a > b', name: '::before' });
+    expect(pseudoElementOf('p:after')).toEqual({ base: 'p', name: '::after' });
+    expect(pseudoElementOf('::selection')).toEqual({ base: '*', name: '::selection' });
+    expect(pseudoElementOf('ul > ::marker')).toEqual({ base: 'ul > *', name: '::marker' });
+    expect(pseudoElementOf('input::-webkit-input-placeholder')).toEqual({ base: 'input', name: '::-webkit-input-placeholder' });
+    expect(pseudoElementOf('::part(label)')).toEqual({ base: '*', name: '::part' });
+    expect(pseudoElementOf('a:hover')).toBeNull();
+  });
+});
+
+describe('isInherited and shorthandsOf', () => {
+  it('knows which properties inherit', () => {
+    expect(isInherited('color')).toBe(true);
+    expect(isInherited('--brand')).toBe(true);
+    expect(isInherited('margin')).toBe(false);
+  });
+
+  it('lists the shorthands that can set a longhand, nearest first', () => {
+    expect(shorthandsOf('margin-top')).toEqual(['margin']);
+    expect(shorthandsOf('border-top-color')).toEqual(['border-top', 'border-color', 'border']);
+    expect(shorthandsOf('border-top-left-radius')).toEqual(['border-radius', 'border-top-left', 'border-top', 'border']);
+    expect(shorthandsOf('top')).toEqual(['inset']);
+    expect(shorthandsOf('row-gap')).toEqual(['gap', 'row']);
+    expect(shorthandsOf('-webkit-text-stroke-width')).toEqual(['-webkit-text-stroke', '-webkit-text']);
+    expect(shorthandsOf('--a-b')).toEqual([]);
+    expect(shorthandsOf('color')).toEqual([]);
+  });
+});
+
+describe('markCascade', () => {
+  const d = (prop: string, value = 'x', important = false) => ({ prop, value, important });
+
+  it('lets nearer levels win regardless of !important further up', () => {
+    const own = [d('color')];
+    const parent = [d('color', 'y', true), d('font-size'), d('font-family')];
+    const grand = [d('font-size'), d('letter-spacing')];
+    markCascade([[{ decls: own }], [{ decls: parent }], [{ decls: grand }]]);
+    expect(own[0]?.overridden).toBe(false);
+    expect(parent.map((x) => x.overridden)).toEqual([true, false, false]);
+    expect(grand.map((x) => x.overridden)).toEqual([true, false]);
+  });
+
+  it('treats a nearer shorthand as setting its longhands', () => {
+    const own = [d('font')];
+    const parent = [d('font-size'), d('font')];
+    markCascade([[{ decls: own }], [{ decls: parent }]]);
+    expect(parent.map((x) => x.overridden)).toEqual([true, true]);
+  });
+});
+
+describe('resolveVars', () => {
+  const vars: Record<string, string> = { '--a': ' red', '--b': '2px', '--empty': '' };
+  const lookup = (name: string) => vars[name] ?? '';
+
+  it('substitutes custom properties, falling back as CSS does', () => {
+    expect(resolveVars('1px solid var(--a)', lookup)).toBe('1px solid red');
+    expect(resolveVars('calc(var(--b) * 2) var(--a)', lookup)).toBe('calc(2px * 2) red');
+    expect(resolveVars('var(--nope, var(--b, 9px))', lookup)).toBe('2px');
+    expect(resolveVars('var(--nope, rgb(1, 2, 3))', lookup)).toBe('rgb(1, 2, 3)');
+    expect(resolveVars('var(--nope)', lookup)).toBe('var(--nope)');
+    expect(resolveVars('var(--empty', lookup)).toBe('var(--empty');
+    expect(resolveVars('plain', lookup)).toBe('plain');
+  });
+});
+
+describe('traceProperty', () => {
+  const child = { id: 'child' } as unknown as Element;
+  const parent = { id: 'parent' } as unknown as Element;
+  const rule = (decls: Array<{ prop: string; value: string; important: boolean; disabled?: boolean }>) =>
+    ({ selectors: ['.r'], matched: [true], decls } as unknown as import('../../../src/tools/elements/css.ts').MatchedRule);
+  const blocks = new Map<Element, { inline: Array<{ prop: string; value: string; important: boolean }>; rules: ReturnType<typeof rule>[] }>([
+    [child, { inline: [{ prop: 'padding', value: '1px', important: false }], rules: [rule([{ prop: 'padding-top', value: '2px', important: true }, { prop: 'margin', value: '0', important: false }, { prop: 'color', value: 'red', important: false, disabled: true }])] }],
+    [parent, { inline: [], rules: [rule([{ prop: 'color', value: 'blue', important: false }])] }]
+  ]);
+  const trace = (prop: string) => traceProperty(child, prop, (el) => blocks.get(el) as never, (el) => (el === child ? parent : null));
+
+  it("finds the element's winning declaration, including shorthands and !important", () => {
+    expect(trace('padding-top')).toMatchObject({ kind: 'rule', inherited: false, decl: { value: '2px' } });
+    expect(trace('padding-left')).toMatchObject({ kind: 'inline', decl: { value: '1px' } });
+    expect(trace('margin-left')).toMatchObject({ kind: 'rule', decl: { prop: 'margin' } });
+  });
+
+  it('follows inherited properties up, and falls back to the browser default', () => {
+    expect(trace('color')).toMatchObject({ kind: 'rule', inherited: true, owner: parent, decl: { value: 'blue' } });
+    expect(trace('font-size')).toMatchObject({ kind: 'default', owner: child, decl: null });
+    expect(trace('width')).toMatchObject({ kind: 'default' });
   });
 });

@@ -189,6 +189,64 @@ describe('detail views', () => {
     expect(t.hasAttribute('style')).toBe(false);
   });
 
+  it('shows what ancestors pass down, with var() values resolved', () => {
+    const h = setup(
+      '<style>#inh-root { --ink: rgb(250, 250, 250); color: var(--ink); margin: 3px } #inh-mid { font-size: 20px; padding: 1px } ' +
+      '#inh h1 { font-size: 30px }</style>' +
+      '<div id="inh-root"><section id="inh-mid" style="letter-spacing: 1px; width: 10px"><div id="inh"><h1 id="inh-h">x</h1></div></section></div>'
+    );
+    h.view.select(document.getElementById('inh-h'));
+    h.tab('styles');
+    const titles = h.$$('.el-section-title').map((t) => t.textContent);
+    expect(titles).toContain('Inherited from section#inh-mid');
+    expect(titles).toContain('Inherited from div#inh-root');
+    const sectionFor = (title: string) => h.$$('.el-section').find((s) => s.querySelector('.el-section-title')?.textContent === title) as HTMLElement;
+    const mid = sectionFor('Inherited from section#inh-mid');
+    // Only inherited properties are listed; the h1's own font-size wins over the ancestor's.
+    const midDecls = Array.from(mid.querySelectorAll<HTMLElement>('.el-decl')).map((d) => [d.querySelector('.el-decl-text')?.textContent, d.classList.contains('overridden')]);
+    expect(midDecls).toEqual([['letter-spacing: 1px;', false], ['font-size: 20px;', true]]);
+    expect(mid.querySelector('.el-selector')?.textContent).toBe('style attribute');
+    const root = sectionFor('Inherited from div#inh-root');
+    expect(root.textContent).not.toContain('margin');
+    expect(root.textContent).toContain('--ink: rgb(250, 250, 250);');
+    const color = Array.from(root.querySelectorAll('.el-decl')).find((d) => d.textContent?.startsWith('color')) as HTMLElement;
+    expect(color.classList.contains('overridden')).toBe(false);
+    expect(color.querySelector('.el-resolved')?.textContent).toBe('↳ rgb(250, 250, 250)');
+    expect(color.querySelector('.el-resolved .el-swatch')).toBeTruthy();
+    // Inherited rules are editable like the element's own.
+    (color.querySelector('.el-decl-toggle') as HTMLInputElement).click();
+    expect(getComputedStyle(document.getElementById('inh-h') as Element).color).not.toBe('rgb(250, 250, 250)');
+  });
+
+  it("lists rules for the element's pseudo-elements", () => {
+    const h = setup('<style>#ps::before { content: "a"; color: var(--missing, rgb(1, 1, 1)) } #ps:after { content: "b" } .other::before { content: "c" }</style><p id="ps">x</p>');
+    h.view.select(document.getElementById('ps'));
+    h.tab('styles');
+    const titles = h.$$('.el-section-title').map((t) => t.textContent);
+    expect(titles).toContain('Pseudo-element ::after');
+    expect(titles).toContain('Pseudo-element ::before');
+    expect(h.body.textContent).not.toContain('.other');
+    const before = h.$$('.el-decl').find((d) => d.textContent?.startsWith('color')) as HTMLElement;
+    expect(before.querySelector('.el-resolved')?.textContent).toBe('↳ rgb(1, 1, 1)');
+  });
+
+  it('says where each computed value comes from', () => {
+    const h = setup('<style>#org-p { color: rgb(9, 9, 9) } #org-c { margin: 2px }</style><div id="org-p"><p id="org-c" style="padding: 1px">x</p></div>');
+    h.view.select(document.getElementById('org-c'));
+    h.tab('computed');
+    const filter = h.$<HTMLInputElement>('.el-filter');
+    const originOf = (prop: string) => {
+      filter.value = prop;
+      filter.dispatchEvent(new Event('input'));
+      const row = h.$$('.el-kv').find((r) => r.querySelector('.k')?.textContent === prop) as HTMLElement;
+      return row.querySelector('.el-origin')?.textContent;
+    };
+    expect(originOf('color')).toBe('inherited from div#org-p · #org-p · <style> #' + document.styleSheets.length);
+    expect(originOf('margin-top')).toMatch(/^#org-c · /);
+    expect(originOf('padding-left')).toBe('style attribute');
+    expect(originOf('display')).toBe('browser default');
+  });
+
   it('turns rule declarations off and on', () => {
     const h = setup('<style>#tog { width: 30px; height: 10px } .tog { width: 20px }</style><p id="tog" class="tog">x</p>');
     const el = document.getElementById('tog') as HTMLElement;
