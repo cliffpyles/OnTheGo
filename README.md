@@ -77,7 +77,39 @@ To build the files yourself instead, see [Contributing](#contributing).
 
 ### In CodePen
 
-Open **Settings → JS → Add External Scripts/Pens** and paste either URL above. CodePen loads external scripts before the pen's own JavaScript, which is what early capture needs.
+OnTheGo has to load before the pen's own JavaScript, so it can capture everything the pen does from the start. Where you add it depends on which CodePen editor the pen uses.
+
+#### CodePen 2.0 (new pens)
+
+In the 2.0 editor, a pen is a set of files, and `index.html` is a complete HTML page that you edit directly. There's no external-scripts setting; scripts go straight into `index.html`.
+
+1. Open `index.html` in the pen's file list.
+2. Add the script tag as the first element inside `<head>`, above the `<script>` tag that loads the pen's own JavaScript and any other scripts:
+
+   ```html
+   <head>
+     <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.0/dist/bootstrap.js?otg.tools=console,elements,network"></script>
+     <!-- everything that was already in the head stays below -->
+   </head>
+   ```
+
+Keep it a plain `<script src>` tag, without `type="module"`, `async`, or `defer`. A plain script at the top of `<head>` runs before anything after it in the page, which is what early capture needs.
+
+If the pen uses the **Classic Block** (an `index.pen.html` file holding only the body, like the old editor), add the URL as the first entry of the `scripts` array in `/.codepen/classic.config.json` instead, keeping the file's other settings and entries:
+
+```json
+{
+  "scripts": [
+    "https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.0/dist/bootstrap.js?otg.tools=console,elements,network"
+  ]
+}
+```
+
+Check that the console shows messages the pen logs as it starts. If it doesn't, the pen's own JavaScript is running first; in that case, use a full `index.html` file and add the tag as described above.
+
+#### Classic editor (older pens)
+
+Open **Settings → JS → Add External Scripts/Pens** and paste the URL. The classic editor loads external scripts before the pen's own JavaScript.
 
 ### How the other files are found
 
@@ -110,7 +142,7 @@ Put parameters on the `bootstrap.js` URL. The same parameters on the page's own 
 If the bootstrap code is pasted inline rather than loaded from a URL, there's no folder to load from, so `otg.base` or `otg.src.*` is required.
 
 > [!NOTE]
-> CodePen runs pens inside an iframe, and its editor and full-page views don't pass the outer page's query string into it. Page-URL parameters usually only take effect in CodePen's debug view. Parameters on the script URL work in every view.
+> In CodePen, put parameters on the script URL. CodePen shows pens in a preview frame on a separate domain (`*.codepen.dev` in the 2.0 editor, `cdpn.io` in the classic editor), and the query string of the CodePen page you're on isn't reliably passed into that frame, so page-URL parameters may not reach OnTheGo. Parameters on the script URL work in every view.
 
 ## Tools
 
