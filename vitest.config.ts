@@ -6,6 +6,7 @@ import { playwright } from '@vitest/browser-playwright';
 const executablePath = process.env.OTG_CHROMIUM_PATH || undefined;
 
 export default defineConfig({
+  define: { __OTG_VERSION__: JSON.stringify('0.0.0-test') },
   test: {
     globals: true,
     restoreMocks: true,

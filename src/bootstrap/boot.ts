@@ -1,0 +1,111 @@
+import type { NewRecord, OnTheGoApi, ToolContext } from '../types.ts';
+import { fileUrl, parseTools, readConfig, resolveBase } from './config.ts';
+import { createCapture, installConsoleCapture, installErrorCapture } from './capture.ts';
+import { createEvents, createSettings, STORAGE_PREFIX } from './services.ts';
+import { createRegistry } from './registry.ts';
+import { loadScript } from './loader.ts';
+
+export const VERSION: string = typeof __OTG_VERSION__ === 'string' ? __OTG_VERSION__ : '0.0.0-development';
+
+export interface BootEnvironment {
+  win: Window & typeof globalThis;
+  /** The bootstrap's own <script>, read from document.currentScript. */
+  script: HTMLScriptElement | null;
+  /** Insert <script> tags for the wrapper and tools. Default: true. */
+  load?: boolean;
+}
+
+/**
+ * Starts OnTheGo: reads config, installs capture, creates window.OnTheGo,
+ * and loads the wrapper and tools. Returns the existing API when OnTheGo is
+ * already running, so loading the bootstrap twice is harmless.
+ */
+export function boot(env: BootEnvironment): OnTheGoApi {
+  const { win } = env;
+  const existing = win.OnTheGo;
+  if (existing && existing.__bootstrapped) return existing;
+
+  const doc = win.document;
+  const scriptSrc = env.script && env.script.src ? env.script.src : '';
+  // Stack frames may omit the query string, so match on the path alone.
+  const selfPath = scriptSrc.split(/[?#]/)[0] ?? '';
+  const config = readConfig(scriptSrc, win.location.search);
+  const base = resolveBase(config, scriptSrc, win.location.href);
+
+  let native: OnTheGoApi['nativeConsole'] = {};
+  const internalLog = (level: 'warn' | 'error', ...args: unknown[]) => {
+    const fn = native[level] ?? native.log;
+    fn?.call(win.console, '[OnTheGo]', ...args);
+  };
+
+  const capture = createCapture({
+    selfPath,
+    onListenerError: (err) => internalLog('warn', 'A capture listener failed:', err)
+  });
+  native = installConsoleCapture(win.console, capture);
+  installErrorCapture(win, capture);
+
+  const report = (level: 'warn' | 'error' | 'info', message: string) => {
+    capture.add({ type: 'onthego', level, message } as NewRecord);
+  };
+
+  const events = createEvents((name, err) => internalLog('warn', 'An event handler for "' + name + '" failed:', err));
+  const storage = () => {
+    try {
+      return win.localStorage;
+    } catch {
+      return null;
+    }
+  };
+  const settings = (namespace: string) => createSettings(namespace, storage);
+
+  const api = {} as OnTheGoApi;
+  const createContext = (id: string): ToolContext => {
+    const ctx = { id, config, capture, events, settings: settings('tool:' + id) } as Omit<ToolContext, 'ui'> as ToolContext;
+    // The wrapper attaches its helpers later, so read them lazily.
+    Object.defineProperty(ctx, 'ui', { get: () => api.ui, enumerable: true });
+    return ctx;
+  };
+  const registry = createRegistry(createContext, report);
+
+  Object.assign(api, {
+    __bootstrapped: true,
+    version: VERSION,
+    config,
+    base,
+    storagePrefix: STORAGE_PREFIX,
+    nativeConsole: native,
+    capture,
+    events,
+    settings,
+    register: registry.register,
+    onRegister: registry.onRegister,
+    tools: registry.tools,
+    ui: null
+  } satisfies OnTheGoApi);
+  win.OnTheGo = api;
+
+  const { ids, invalid } = parseTools(config.tools);
+  for (const id of invalid) {
+    report('warn', 'Ignored the tool name "' + id + '" (use lowercase letters, digits, dashes).');
+  }
+
+  if (env.load !== false) {
+    const load = (name: string, path: string) => {
+      const url = fileUrl(config, base, name, path, win.location.href);
+      if (!url) {
+        report('error', 'Could not work out where to load "' + name + '" from. ' +
+          'Load bootstrap.js from a URL, or set the otg.base or otg.src.' + name + ' parameter.');
+        return;
+      }
+      loadScript(doc, name, url, () => {
+        report('error', 'Could not load "' + name + '" from ' + url);
+        internalLog('warn', 'Could not load "' + name + '" from ' + url);
+      });
+    };
+    load('wrapper', 'wrapper.js');
+    ids.forEach((id) => load(id, 'tools/' + id + '.js'));
+  }
+
+  return api;
+}

@@ -5,7 +5,7 @@
  * (IIFE output has no code splitting), so each entry gets its own build.
  * Pass --watch to rebuild on change.
  */
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build, type InlineConfig } from 'vite';
 import { entries } from './entries.ts';
@@ -13,6 +13,7 @@ import { entries } from './entries.ts';
 const root = resolve(import.meta.dirname, '..');
 const outDir = resolve(root, 'dist');
 const watch = process.argv.includes('--watch');
+const { version } = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string };
 
 rmSync(outDir, { recursive: true, force: true });
 
@@ -21,6 +22,7 @@ for (const entry of entries) {
     root,
     configFile: false,
     logLevel: 'warn',
+    define: { __OTG_VERSION__: JSON.stringify(version) },
     build: {
       outDir,
       emptyOutDir: false,

@@ -10,7 +10,7 @@ export interface Entry {
 }
 
 export const entries: Entry[] = [
-  { input: 'src/bootstrap.ts', output: 'bootstrap.js' },
+  { input: 'src/bootstrap/index.ts', output: 'bootstrap.js' },
   { input: 'src/wrapper/index.ts', output: 'wrapper.js' },
   { input: 'src/tools/console/index.ts', output: 'tools/console.js' },
   { input: 'src/tools/elements/index.ts', output: 'tools/elements.js' }
