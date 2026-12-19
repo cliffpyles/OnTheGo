@@ -46,6 +46,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      # The new tag, or empty when this push made no release.
+      tag: ${{ steps.release.outputs.tag }}
     # One release at a time, in push order, so versions never collide.
     concurrency:
       group: release
@@ -64,4 +67,35 @@ jobs:
       - run: npm ci
 
       - name: Commit the version to main, then build, tag, and push the tag
+        id: release
         run: npm run release
+
+  codepen:
+    name: Update the CodePen demo
+    needs: [test, release]
+    # After a release that made a tag, or when started by hand (Actions → CI → Run workflow),
+    # which publishes main's demo for the newest tag. The release job is skipped on a manual run.
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.release.outputs.tag != '' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: codepen
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tag holds the demo with that release's version; tags are needed to find the newest.
+          ref: ${{ needs.release.outputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Publish codepen/ to the demo Pen
+        # Uses only Node's built-ins, so no npm install.
+        run: node scripts/codepen-deploy.ts ${{ needs.release.outputs.tag && format('--version {0}', needs.release.outputs.tag) || '' }}
+        env:
+          CODEPEN_API_KEY: ${{ secrets.CODEPEN_API_KEY }}
+          CODEPEN_DEMO_PEN_ID: ${{ secrets.CODEPEN_DEMO_PEN_ID }}

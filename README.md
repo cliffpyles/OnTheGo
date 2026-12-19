@@ -317,7 +317,8 @@ npm run dev
 | `src/types.ts` | The contract between files: the shape of `window.OnTheGo`. |
 | `scripts/` | The build, dev server, commit linter, and release scripts. |
 | `tests/unit/`, `tests/browser/` | Tests that run in jsdom, and tests that run in headless Chromium. |
-| `demo/` | A page that exercises every tool. |
+| `demo/` | A development page that exercises every tool against the local build. |
+| `codepen/` | The public demo, published to CodePen on every release. |
 
 To add a tool, create `src/tools/<id>/index.ts` and add an entry to `scripts/entries.ts`. A tool can be split into modules in the source and still ship as a single file. Tools must not depend on each other at runtime; shared helpers come through `ctx`.
 
@@ -337,12 +338,16 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 Every push to `main` that passes CI is released automatically, with a version that follows [semantic versioning](https://semver.org):
 
 1. The version comes from the commits since the previous release: a breaking change (`!` or a `BREAKING CHANGE:` footer) bumps major, a `feat` bumps minor, and anything else bumps patch. Before 1.0.0, a breaking change bumps minor instead.
-2. CI writes the new version into this README's links and into `package.json`, commits that to `main` as `chore(release): X.Y.Z`, and pushes it. The tagged code therefore has the README for its own version. If `main` has moved on in the meantime, the run stops without a tag, and the run for the newer commits makes the release.
+2. CI writes the new version into this README's links, the CodePen demo's script tag, and `package.json`, commits that to `main` as `chore(release): X.Y.Z`, and pushes it. The tagged code therefore has the README for its own version. If `main` has moved on in the meantime, the run stops without a tag, and the run for the newer commits makes the release.
 3. CI builds `dist/`, commits it on top of the release commit, tags that commit `vX.Y.Z`, and pushes the tag. The `dist/` commit is reachable only from the tag, so `main` never contains `dist/`.
+
+4. CI publishes `codepen/` from the new tag to the demo Pen through the [CodePen API](https://blog.codepen.io/docs/api/api-v2/rest-api-v2/), as one version labelled `OnTheGo vX.Y.Z`. The Pen ends up holding exactly the files in `codepen/`, apart from its own `.codepen/` settings. This needs the repository secrets `CODEPEN_API_KEY` and `CODEPEN_DEMO_PEN_ID`. If publishing fails, the release stands; run the workflow by hand (**Actions → CI → Run workflow**) to publish `main`'s demo for the newest tag.
 
 Release commits don't count toward the next version. If a run fails after pushing the release commit, rerunning it reuses that commit and finishes the tag.
 
-`node scripts/release.ts --dry-run` shows what the next release would be without changing anything.
+`node scripts/release.ts --dry-run` shows what the next release would be without changing anything, and `node scripts/codepen-deploy.ts --dry-run` lists the files the demo would publish.
+
+The demo in `codepen/` loads OnTheGo from jsDelivr, so a local preview needs network access to it; serve the repository root with any static server and open `/codepen/index.html`.
 
 ## License
 
