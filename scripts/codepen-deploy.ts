@@ -43,6 +43,13 @@ const apiKey = process.env.CODEPEN_API_KEY;
 const penId = process.env.CODEPEN_DEMO_PEN_ID;
 if (!apiKey || !penId) fail('Set CODEPEN_API_KEY and CODEPEN_DEMO_PEN_ID to publish the demo.');
 
+// GitHub masks each secret's exact value in the log. The Pen id also goes into
+// request paths URL-encoded, so mask that form too in case it ever differs.
+// deployPen redacts its own messages as well; this is the second line of defense.
+if (process.env.GITHUB_ACTIONS === 'true' && encodeURIComponent(penId) !== penId) {
+  console.log(`::add-mask::${encodeURIComponent(penId)}`);
+}
+
 try {
   const result = await deployPen({ apiKey, penId, files, label, log: (message) => console.log(message) });
   // The log is public on a public repository, so it names no Pen URL or id.

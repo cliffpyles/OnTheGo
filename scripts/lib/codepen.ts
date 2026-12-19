@@ -22,10 +22,9 @@ interface Build {
   errors: Array<{ message: string; path: string | null }>;
 }
 
+/** What a deploy did. It holds no Pen URL or id, so it is safe to log. */
 export interface DeployResult {
   versionId: string;
-  editorUrl: string | null;
-  previewUrl: string | null;
   written: string[];
   deleted: string[];
 }
@@ -70,6 +69,17 @@ export function collectFiles(dir: string): PenFile[] {
   return files;
 }
 
+/**
+ * Replaces each secret in text with ***. Secrets shorter than 4 characters
+ * are skipped, since replacing them would garble ordinary words.
+ */
+export function redact(text: string, secrets: string[]): string {
+  return secrets
+    .filter((secret) => secret.length >= 4)
+    .sort((a, b) => b.length - a.length)
+    .reduce((out, secret) => out.split(secret).join('***'), text);
+}
+
 /** Paths as CodePen returns them start with "/"; compare them without it. */
 const normalize = (path: string) => path.replace(/^\/+/, '');
 
@@ -87,13 +97,29 @@ export function planChanges(files: PenFile[], existing: string[]): { changes: Fi
   };
 }
 
+/**
+ * Writes options.files to the Pen. Every message it logs or throws has the
+ * API key and the Pen id removed, so it can go to a public CI log.
+ */
 export async function deployPen(options: DeployOptions): Promise<DeployResult> {
-  const fetchFn = options.fetch ?? fetch;
+  const secrets = [options.apiKey, options.penId, encodeURIComponent(options.penId)];
   const log = options.log ?? (() => {});
+  try {
+    return await deploy(options, (message) => log(redact(message, secrets)));
+  } catch (err) {
+    const message = redact(err instanceof Error ? err.message : String(err), secrets);
+    if (err instanceof CodePenError) throw new CodePenError(message, err.status, err.code);
+    throw new CodePenError(`Could not reach CodePen: ${message}`, 0, null);
+  }
+}
+
+async function deploy(options: DeployOptions, log: (message: string) => void): Promise<DeployResult> {
+  const fetchFn = options.fetch ?? fetch;
   const wait = options.wait ?? 60;
   const pen = encodeURIComponent(options.penId);
 
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** One API request. `step` names it in errors, which never include the path: it holds the Pen id. */
+  async function call<T>(step: string, method: string, path: string, body?: unknown): Promise<T> {
     const response = await fetchFn(API_BASE + path, {
       method,
       headers: {
@@ -114,23 +140,21 @@ export async function deployPen(options: DeployOptions): Promise<DeployResult> {
       const code = typeof data?.code === 'string' ? data.code : null;
       const message = typeof data?.message === 'string' ? data.message : text.slice(0, 200) || response.statusText;
       const retry = typeof data?.retry_after_seconds === 'number' ? ` Retry after ${data.retry_after_seconds} s.` : '';
-      throw new CodePenError(`${method} ${path} failed with ${response.status}${code ? ' ' + code : ''}: ${message}.${retry}`, response.status, code);
+      throw new CodePenError(`${step} failed with ${response.status}${code ? ' ' + code : ''}: ${message}.${retry}`, response.status, code);
     }
     return data as T;
   }
 
-  const info = await call<{ editor: string; saved_version: { id: string } | null; urls: { editor: string; preview: string } | null }>(
-    'GET', `/v2/pens/${pen}`
-  );
+  const info = await call<{ editor: string; saved_version: { id: string } | null }>('Reading the Pen', 'GET', `/v2/pens/${pen}`);
   if (info.editor !== 'V2') {
     throw new CodePenError('The Pen was made in the classic editor; the API can only write CodePen 2.0 Pens.', 0, null);
   }
-  const existing = await call<Array<{ path: string }>>('GET', `/v2/pens/${pen}/files`);
+  const existing = await call<Array<{ path: string }>>('Listing the Pen’s files', 'GET', `/v2/pens/${pen}/files`);
   const { changes, deleted } = planChanges(options.files, existing.map((file) => file.path));
   log(`Writing ${options.files.length} files` + (deleted.length ? ` and deleting ${deleted.join(', ')}` : '') + ` as "${options.label}".`);
 
-  const written = await call<{ version: { id: string; preview_url: string | null } | null; build: Build | null }>(
-    'PUT', `/v2/pens/${pen}/files`,
+  const written = await call<{ build: Build | null }>(
+    'Writing the files', 'PUT', `/v2/pens/${pen}/files`,
     {
       files: changes,
       label: options.label,
@@ -146,7 +170,7 @@ export async function deployPen(options: DeployOptions): Promise<DeployResult> {
     const next = build.status === 'Canceled' ? build.next_id : build.status === 'Queued' || build.status === 'Running' ? build.id : null;
     if (!next) break;
     log(`The build is ${build.status.toLowerCase()}; waiting for it.`);
-    build = await call<Build>('GET', `/v2/builds/${encodeURIComponent(next)}?wait=${wait}`);
+    build = await call<Build>('Checking the build', 'GET', `/v2/builds/${encodeURIComponent(next)}?wait=${wait}`);
   }
   if (!build || build.status !== 'Success') {
     const errors = build?.errors.map((e) => (e.path ? `${e.path}: ` : '') + e.message).join('; ');
@@ -156,8 +180,6 @@ export async function deployPen(options: DeployOptions): Promise<DeployResult> {
   }
   return {
     versionId: build.id,
-    editorUrl: info.urls?.editor ?? null,
-    previewUrl: written.version?.preview_url ?? info.urls?.preview ?? null,
     written: options.files.map((file) => normalize(file.path)),
     deleted
   };
