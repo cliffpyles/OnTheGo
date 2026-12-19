@@ -28,7 +28,8 @@ const METHODS = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir', 'dirxm
   'count', 'countReset', 'time', 'timeLog', 'timeEnd', 'group', 'groupCollapsed', 'groupEnd', 'clear'];
 
 export function fakeWindow(options: { href?: string; storage?: Storage | 'throws' } = {}): FakeWindow {
-  const href = options.href ?? 'https://pen.example/page.html';
+  // OnTheGo stays off without otg.tools, so the default page asks for the console.
+  const href = options.href ?? 'https://pen.example/page.html?otg.tools=console';
   const url = new URL(href);
   const events = new EventTarget();
   const fakeConsole: Record<string, ReturnType<typeof vi.fn>> = {};

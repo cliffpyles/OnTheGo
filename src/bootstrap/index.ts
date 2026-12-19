@@ -1,6 +1,8 @@
 /*!
  * OnTheGo bootstrap. The only file a page needs to reference.
- * Configure it with otg.* query parameters on its own URL or the page URL.
+ * It does nothing until the page URL has an otg.tools parameter:
+ *   ?otg.tools              every tool
+ *   ?otg.tools=console,network   only those tools
  */
 import { boot } from './boot.ts';
 

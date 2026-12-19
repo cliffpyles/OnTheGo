@@ -1,13 +1,15 @@
 import { boot, VERSION } from '../../../src/bootstrap/boot.ts';
 import { loadScript } from '../../../src/bootstrap/loader.ts';
-import type { InternalRecord } from '../../../src/types.ts';
+import type { InternalRecord, OnTheGoApi } from '../../../src/types.ts';
 import { fakeScript, fakeWindow } from '../../helpers/fake-window.ts';
+import { start } from '../../helpers/start.ts';
 
 afterEach(() => {
   document.head.querySelectorAll('script[data-onthego]').forEach((s) => s.remove());
 });
 
-const internal = (api: ReturnType<typeof boot>) =>
+
+const internal = (api: OnTheGoApi) =>
   api.capture.all().filter((r): r is InternalRecord => r.type === 'onthego').map((r) => r.message);
 
 const loaded = () =>
@@ -18,8 +20,8 @@ const loaded = () =>
 
 describe('boot', () => {
   it('creates window.OnTheGo with config, base and version', () => {
-    const { win } = fakeWindow({ href: 'https://pen.example/p?otg.open=1' });
-    const api = boot({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=console'), load: false });
+    const { win } = fakeWindow({ href: 'https://pen.example/p?otg.open=1&otg.tools=console' });
+    const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=console'), load: false });
     expect(win.OnTheGo).toBe(api);
     expect(api).toMatchObject({
       __bootstrapped: true,
@@ -34,13 +36,13 @@ describe('boot', () => {
 
   it('returns the running instance when booted twice', () => {
     const { win } = fakeWindow();
-    const first = boot({ win, script: null, load: false });
-    expect(boot({ win, script: fakeScript('https://other/bootstrap.js'), load: false })).toBe(first);
+    const first = start({ win, script: null, load: false });
+    expect(start({ win, script: fakeScript('https://other/bootstrap.js'), load: false })).toBe(first);
   });
 
   it('loads the wrapper, then each requested tool, from its own base, in order', () => {
-    const { win } = fakeWindow();
-    boot({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=elements,console') });
+    const { win } = fakeWindow({ href: 'https://pen.example/p' });
+    start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=elements,console') });
     expect(loaded()).toEqual([
       ['wrapper', 'https://cdn.example/otg/wrapper.js'],
       ['elements', 'https://cdn.example/otg/tools/elements.js'],
@@ -52,9 +54,9 @@ describe('boot', () => {
 
   it('honours otg.base and otg.src.<name> from the page URL', () => {
     const { win } = fakeWindow({
-      href: 'https://pen.example/p?otg.base=https://files.example/x&otg.src.console=https://c.example/c.js'
+      href: 'https://pen.example/p?otg.tools=console&otg.base=https://files.example/x&otg.src.console=https://c.example/c.js'
     });
-    boot({ win, script: null });
+    start({ win, script: null });
     expect(loaded()).toEqual([
       ['wrapper', 'https://files.example/x/wrapper.js'],
       ['console', 'https://c.example/c.js']
@@ -63,7 +65,7 @@ describe('boot', () => {
 
   it('explains what to set when an inline bootstrap has no base', () => {
     const { win } = fakeWindow();
-    const api = boot({ win, script: null });
+    const api = start({ win, script: null });
     expect(loaded()).toEqual([]);
     expect(internal(api)).toEqual([
       expect.stringContaining('set the otg.base or otg.src.wrapper parameter'),
@@ -73,13 +75,13 @@ describe('boot', () => {
 
   it('reports ignored tool names', () => {
     const { win } = fakeWindow({ href: 'https://pen.example/?otg.tools=console,Bad!' });
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     expect(internal(api)).toContain('Ignored the tool name "bad!" (use lowercase letters, digits, dashes).');
   });
 
   it('reports a script that fails to load, both in the capture and on the native console', () => {
     const { win, console: native } = fakeWindow();
-    const api = boot({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
+    const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
     const wrapper = document.head.querySelector('script[data-onthego="wrapper"]') as HTMLScriptElement;
     wrapper.dispatchEvent(new Event('error'));
     expect(internal(api)).toContain('Could not load "wrapper" from https://cdn.example/otg/wrapper.js');
@@ -88,7 +90,7 @@ describe('boot', () => {
 
   it('captures console output, errors and rejections from the moment it runs', () => {
     const { win } = fakeWindow();
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     win.console.log('early');
     win.dispatchEvent(new ErrorEvent('error', { message: 'boom' }));
     expect(api.capture.all().map((r) => r.type)).toEqual(expect.arrayContaining(['console', 'error']));
@@ -96,13 +98,13 @@ describe('boot', () => {
 
   it("strips its own frames from captured stacks using the script's path", () => {
     const { win } = fakeWindow();
-    const api = boot({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=x'), load: false });
+    const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=x'), load: false });
     expect(api.capture.cleanStack('at a (https://cdn.example/otg/bootstrap.js:1:1)\nat b (p.js:2:2)')).toBe('at b (p.js:2:2)');
   });
 
   it('gives tools a context with namespaced settings, shared services, and a live ui reference', () => {
     const { win, storage } = fakeWindow();
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     const tool = api.register({ id: 'demo' });
     expect(tool?.ctx).toMatchObject({ id: 'demo', capture: api.capture, events: api.events, config: api.config });
     tool?.ctx.settings.set('k', 1);
@@ -116,7 +118,7 @@ describe('boot', () => {
 
   it('keeps working when localStorage throws', () => {
     const { win } = fakeWindow({ storage: 'throws' });
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     const settings = api.settings('x');
     settings.set('k', 1);
     expect(settings.get('k', 'fallback')).toBe('fallback');
@@ -124,7 +126,7 @@ describe('boot', () => {
 
   it('logs failing capture listeners and event handlers to the native console', () => {
     const { win, console: native } = fakeWindow();
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     api.capture.subscribe(() => {
       throw new Error('listener');
     });
@@ -141,7 +143,7 @@ describe('boot', () => {
     const { win } = fakeWindow();
     const fetch = vi.fn();
     Object.assign(win, { fetch });
-    const api = boot({ win, script: fakeScript('https://cdn.example/bootstrap.js?otg.tools=console'), load: false });
+    const api = start({ win, script: fakeScript('https://cdn.example/bootstrap.js?otg.tools=console'), load: false });
     expect(api.network).toBeNull();
     expect(win.fetch).toBe(fetch);
   });
@@ -150,7 +152,7 @@ describe('boot', () => {
     const { win, console: native } = fakeWindow({ href: 'https://pen.example/p?otg.tools=console,network' });
     const fetch = vi.fn(() => new Promise(() => {}));
     Object.assign(win, { fetch, performance });
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     expect(win.fetch).not.toBe(fetch);
     api.network?.subscribe(() => {
       throw new Error('listener');
@@ -164,12 +166,73 @@ describe('boot', () => {
   it('falls back to native log when the console has no warn method', () => {
     const { win, console: native } = fakeWindow();
     delete (win.console as unknown as Record<string, unknown>).warn;
-    const api = boot({ win, script: null, load: false });
+    const api = start({ win, script: null, load: false });
     api.events.on('e', () => {
       throw new Error('handler');
     });
     api.events.emit('e');
     expect(native.log).toHaveBeenCalledWith('[OnTheGo]', expect.stringContaining('failed'), expect.any(Error));
+  });
+});
+
+describe('boot without otg.tools', () => {
+  it('does nothing at all: no window.OnTheGo, no patching, no listeners, no scripts', () => {
+    const { win, console: native } = fakeWindow({ href: 'https://pen.example/p?q=1&otg.open=1&otg.base=https://x.example/' });
+    const fetch = vi.fn();
+    const consoleLog = win.console.log;
+    Object.assign(win, { fetch });
+    const addEventListener = vi.spyOn(win, 'addEventListener');
+    expect(boot({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') })).toBeNull();
+    expect(win.OnTheGo).toBeUndefined();
+    expect(win.console.log).toBe(consoleLog);
+    expect(win.fetch).toBe(fetch);
+    expect(addEventListener).not.toHaveBeenCalled();
+    expect(loaded()).toEqual([]);
+    expect(native.log).not.toHaveBeenCalled();
+  });
+
+  it('starts later if a second bootstrap has otg.tools', () => {
+    const { win } = fakeWindow({ href: 'https://pen.example/p' });
+    expect(boot({ win, script: null, load: false })).toBeNull();
+    expect(start({ win, script: fakeScript('https://cdn.example/bootstrap.js?otg.tools=console'), load: false })).toBe(win.OnTheGo);
+  });
+});
+
+describe('boot with otg.tools', () => {
+  it('loads every tool when otg.tools lists none', () => {
+    for (const search of ['?otg.tools', '?otg.tools=', '?otg.tools=,%20,']) {
+      document.head.querySelectorAll('script[data-onthego]').forEach((el) => el.remove());
+      const { win } = fakeWindow({ href: 'https://pen.example/p' + search });
+      Object.assign(win, { fetch: vi.fn(), performance });
+      const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
+      expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'console', 'elements', 'network']);
+      expect(api.network).not.toBeNull();
+    }
+  });
+
+  it('loads only the listed tools, and leaves the console alone without the console tool', () => {
+    const { win, console: native } = fakeWindow({ href: 'https://pen.example/p?otg.tools=elements' });
+    const consoleLog = win.console.log;
+    const addEventListener = vi.spyOn(win, 'addEventListener');
+    const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
+    expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'elements']);
+    expect(win.console.log).toBe(consoleLog);
+    expect(addEventListener).not.toHaveBeenCalled();
+    win.console.log('not captured');
+    expect(api.capture.all()).toEqual([]);
+    // OnTheGo's own warnings still reach the real console.
+    api.events.on('e', () => {
+      throw new Error('handler');
+    });
+    api.events.emit('e');
+    expect(native.warn).toHaveBeenCalledWith('[OnTheGo]', expect.stringContaining('failed'), expect.any(Error));
+    expect(api.nativeConsole.error).toBe(native.error);
+  });
+
+  it('lets the page URL override otg.tools on the script URL', () => {
+    const { win } = fakeWindow({ href: 'https://pen.example/p?otg.tools=elements' });
+    start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js?otg.tools=console') });
+    expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'elements']);
   });
 });
 

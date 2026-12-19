@@ -63,5 +63,5 @@ jobs:
 
       - run: npm ci
 
-      - name: Build, commit dist on top of this commit, tag, and push the tag
+      - name: Commit the version to main, then build, tag, and push the tag
         run: npm run release

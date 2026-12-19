@@ -1,4 +1,4 @@
-import { boot } from '../../../src/bootstrap/boot.ts';
+import { start } from '../../helpers/start.ts';
 import { createShell, type Shell } from '../../../src/wrapper/shell.ts';
 import { fakeWindow } from '../../helpers/fake-window.ts';
 
@@ -21,7 +21,7 @@ describe('network entry', () => {
   it('registers a Network tab that lists requests captured from the start', async () => {
     const { win } = fakeWindow({ href: 'https://pen.example/p?otg.tools=network' });
     Object.assign(win, { fetch: () => new Promise(() => {}), performance });
-    const otg = boot({ win, script: null, load: false });
+    const otg = start({ win, script: null, load: false });
     window.OnTheGo = otg;
     void win.fetch('/early');
     const ui = createShell(otg, window);
@@ -33,7 +33,7 @@ describe('network entry', () => {
 
   it('says capture is off when the bootstrap did not start it', async () => {
     const { win } = fakeWindow();
-    const otg = boot({ win, script: null, load: false });
+    const otg = start({ win, script: null, load: false });
     window.OnTheGo = otg;
     const ui = createShell(otg, window);
     await import('../../../src/tools/network/index.ts');

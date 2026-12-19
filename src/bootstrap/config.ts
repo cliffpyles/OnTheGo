@@ -3,7 +3,8 @@ import type { Config } from '../types.ts';
 /** Every OnTheGo query parameter starts with this prefix. */
 export const PARAM_PREFIX = 'otg.';
 
-export const DEFAULT_TOOLS = ['console'];
+/** The tools OnTheGo ships, in the order an empty `otg.tools` loads them. */
+export const ALL_TOOLS = ['console', 'elements', 'network'];
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 function absorb(target: Config, params: URLSearchParams): void {
@@ -77,18 +78,21 @@ export interface ToolList {
   invalid: string[];
 }
 
-/** Parses the `tools` parameter: comma-separated, lowercased, de-duplicated. */
-export function parseTools(value: string | undefined): ToolList {
-  const requested =
-    value == null
-      ? DEFAULT_TOOLS
-      : value
-          .split(',')
-          .map((part) => part.trim().toLowerCase())
-          .filter(Boolean);
+/**
+ * Parses the `tools` parameter: comma-separated, lowercased, de-duplicated.
+ * Returns null when the parameter is absent, which means OnTheGo stays off.
+ * A parameter that lists no names (`otg.tools` or `otg.tools=`) means every
+ * tool OnTheGo ships.
+ */
+export function parseTools(value: string | undefined): ToolList | null {
+  if (value == null) return null;
+  const requested = value
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
   const ids: string[] = [];
   const invalid: string[] = [];
-  for (const id of requested) {
+  for (const id of requested.length ? requested : ALL_TOOLS) {
     if (!ID_PATTERN.test(id)) invalid.push(id);
     else if (!ids.includes(id)) ids.push(id);
   }

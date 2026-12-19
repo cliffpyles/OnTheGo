@@ -1,4 +1,4 @@
-import { boot } from '../../../src/bootstrap/boot.ts';
+import { start as startOnTheGo } from '../../helpers/start.ts';
 import { createShell, type Shell } from '../../../src/wrapper/shell.ts';
 import { fakeWindow } from '../../helpers/fake-window.ts';
 
@@ -22,7 +22,7 @@ describe('elements entry', () => {
 
   async function start(withUi = true) {
     const { win } = fakeWindow();
-    const otg = boot({ win, script: null, load: false });
+    const otg = startOnTheGo({ win, script: null, load: false });
     window.OnTheGo = otg;
     otg.register({ id: 'first', mount: () => {} });
     const ui = withUi ? createShell(otg, window) : null;

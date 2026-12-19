@@ -16,11 +16,11 @@
     @media (max-width: 600px) { .card { padding: 10px; } }
   </style>
   <!--
-    In a pen, this is the one script you add. Its URL carries the configuration:
-    tools to load, and whether to open at startup. Add ?otg.open=1 to this page's
-    URL to override from the page.
+    In a pen, this is the one script you add. The page's URL chooses the tools:
+    open this page as index.html?otg.tools for every tool, or for example
+    index.html?otg.tools=console,network&otg.open=1. Without otg.tools, OnTheGo stays off.
   -->
-  <script src="../dist/bootstrap.js?otg.tools=console,elements,network"></script>
+  <script src="../dist/bootstrap.js"></script>
 </head>
 <body>
   <h1>OnTheGo demo</h1>

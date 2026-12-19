@@ -1,4 +1,5 @@
-import { fileUrl, isOff, parseTools, readConfig, resolveBase } from '../../../src/bootstrap/config.ts';
+import { ALL_TOOLS, fileUrl, isOff, parseTools, readConfig, resolveBase } from '../../../src/bootstrap/config.ts';
+import { entries } from '../../../scripts/entries.ts';
 
 const PAGE = 'https://cdpn.io/user/debug/abc?x=1';
 
@@ -91,8 +92,8 @@ describe('fileUrl', () => {
 });
 
 describe('parseTools', () => {
-  it('defaults to the console', () => {
-    expect(parseTools(undefined)).toEqual({ ids: ['console'], invalid: [] });
+  it('returns null when the parameter is absent, so OnTheGo stays off', () => {
+    expect(parseTools(undefined)).toBeNull();
   });
 
   it('trims, lowercases, drops empties, and keeps the first of duplicates in order', () => {
@@ -103,8 +104,11 @@ describe('parseTools', () => {
     expect(parseTools('console,../evil,a b')).toEqual({ ids: ['console'], invalid: ['../evil', 'a b'] });
   });
 
-  it('allows an explicitly empty list', () => {
-    expect(parseTools('')).toEqual({ ids: [], invalid: [] });
+  it('names every shipped tool when the list is empty', () => {
+    const shipped = entries.map((e) => /^tools\/(.+)\.js$/.exec(e.output)?.[1]).filter(Boolean);
+    expect(ALL_TOOLS).toEqual(shipped);
+    expect(parseTools('')).toEqual({ ids: ALL_TOOLS, invalid: [] });
+    expect(parseTools(' , ,')).toEqual({ ids: ['console', 'elements', 'network'], invalid: [] });
   });
 });
 

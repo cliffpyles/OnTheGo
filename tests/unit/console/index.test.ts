@@ -1,4 +1,4 @@
-import { boot } from '../../../src/bootstrap/boot.ts';
+import { start } from '../../helpers/start.ts';
 import { createShell, type Shell } from '../../../src/wrapper/shell.ts';
 import { fakeWindow } from '../../helpers/fake-window.ts';
 
@@ -20,7 +20,7 @@ describe('console entry', () => {
 
   it('registers a Console tab that shows captured output', async () => {
     const { win } = fakeWindow();
-    const otg = boot({ win, script: null, load: false });
+    const otg = start({ win, script: null, load: false });
     window.OnTheGo = otg;
     otg.capture.add({ type: 'console', method: 'log', level: 'log', args: ['hello'] });
     const ui = createShell(otg, window);

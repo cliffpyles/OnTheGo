@@ -31,7 +31,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
 
   if (!log) {
     root.appendChild(h('div', { class: 'net-off' },
-      'Network capture is off. Add "network" to the otg.tools parameter on the bootstrap URL, ' +
+      'Network capture is off. Add "network" to the otg.tools parameter in the page URL, ' +
       'so requests are captured from the moment the page starts.'));
     return { open() {}, back() {}, destroy() {} };
   }

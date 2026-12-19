@@ -14,6 +14,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - [Quick start](#quick-start)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Choosing tools](#choosing-tools)
 - [Configuration](#configuration)
 - [Tools](#tools)
 - [Writing a tool](#writing-a-tool)
@@ -37,10 +38,16 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 Add this tag before your page's own scripts:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js?otg.tools=console,elements,network"></script>
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js"></script>
 ```
 
-Open the page on your phone and tap the floating button.
+Then open the page with `otg.tools` in its URL, and tap the floating button:
+
+```text
+https://example.com/my-page?otg.tools
+```
+
+Without `otg.tools` in the URL, OnTheGo does nothing, so the tag can stay in the page. See [Choosing tools](#choosing-tools).
 
 ## Installation
 
@@ -51,7 +58,7 @@ Each release is a git tag (`v0.2.3` and so on) whose `dist/` folder holds the bu
 [jsDelivr](https://www.jsdelivr.com/) serves files straight from this repository's tags, so there's nothing to download or host:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js?otg.tools=console,elements,network"></script>
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js"></script>
 ```
 
 Replace `v0.2.3` with the release you want. Pin an exact version, so a pen keeps working the same way until you choose to upgrade.
@@ -70,7 +77,7 @@ Download the built files from a release and serve them from your own site.
 3. Reference `bootstrap.js` from your page:
 
    ```html
-   <script src="/onthego/bootstrap.js?otg.tools=console,elements,network"></script>
+   <script src="/onthego/bootstrap.js"></script>
    ```
 
 To build the files yourself instead, see [Contributing](#contributing).
@@ -88,7 +95,7 @@ In the 2.0 editor, a pen is a set of files, and `index.html` is a complete HTML 
 
    ```html
    <head>
-     <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js?otg.tools=console,elements,network"></script>
+     <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js"></script>
      <!-- everything that was already in the head stays below -->
    </head>
    ```
@@ -100,16 +107,16 @@ If the pen uses the **Classic Block** (an `index.pen.html` file holding only the
 ```json
 {
   "scripts": [
-    "https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js?otg.tools=console,elements,network"
+    "https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.2.3/dist/bootstrap.js"
   ]
 }
 ```
 
-Check that the console shows messages the pen logs as it starts. If it doesn't, the pen's own JavaScript is running first; in that case, use a full `index.html` file and add the tag as described above.
+Then add `otg.tools` to the query string of the pen's preview URL; see [Choosing tools](#choosing-tools). Check that the console shows messages the pen logs as it starts. If it doesn't, the pen's own JavaScript is running first; in that case, use a full `index.html` file and add the tag as described above.
 
 #### Classic editor (older pens)
 
-Open **Settings → JS → Add External Scripts/Pens** and paste the URL. The classic editor loads external scripts before the pen's own JavaScript.
+Open **Settings → JS → Add External Scripts/Pens** and paste the URL. The classic editor loads external scripts before the pen's own JavaScript. Then add `otg.tools` to the query string of the pen's preview URL.
 
 ### How the other files are found
 
@@ -125,24 +132,32 @@ If the files can't sit together, use `otg.base` or `otg.src.<name>`; see [Config
 
 To open the panel from code, call `OnTheGo.ui.open()`, or `OnTheGo.ui.open('network')` for a specific tool.
 
+## Choosing tools
+
+You choose tools in the URL you open the page with, using the `otg.tools` query parameter. Because every OnTheGo parameter starts with `otg.`, it can sit next to your app's own query parameters without clashing, and one page can be opened with different tools without changing its code.
+
+| Page URL | What happens |
+| --- | --- |
+| `https://example.com/my-page` | Nothing. OnTheGo loads no files and doesn't patch `console`, `fetch`, or `XMLHttpRequest`. |
+| `https://example.com/my-page?otg.tools` | Every tool loads. `?otg.tools=` (with an empty value) does the same. |
+| `https://example.com/my-page?otg.tools=console,network` | Only the listed tools load, in that order as tabs. |
+| `https://example.com/my-page?id=42&otg.tools=elements` | Your app sees `id=42` as usual; OnTheGo loads only Elements. |
+
+Each tool's capture is installed only when that tool is listed: `console` output and errors are recorded only with `console`, and requests only with `network`.
+
 ## Configuration
 
-Configuration lives in query parameters, and every parameter starts with `otg.`. Parameters without the prefix are ignored, so cache busters and the page's own parameters never change OnTheGo's behavior.
-
-Put parameters on the `bootstrap.js` URL. The same parameters on the page's own URL override them, which lets you turn something on for a single visit.
+Every parameter goes in the page's URL and starts with `otg.`. Parameters without the prefix are ignored, so your app's own parameters never change OnTheGo's behavior. Nothing happens unless `otg.tools` is present.
 
 | Parameter | Example | Effect |
 | --- | --- | --- |
-| `otg.tools` | `otg.tools=console,elements,network` | Tools to load, in tab order. Default: `console`. |
+| `otg.tools` | `otg.tools`, `otg.tools=console,elements` | Turns OnTheGo on. Empty: every tool. A list: those tools, in tab order. See [Choosing tools](#choosing-tools). |
 | `otg.open` | `otg.open=1`, `otg.open=elements` | Opens the panel at startup, optionally on a given tool. |
 | `otg.launcher` | `otg.launcher=hidden` | Hides the floating button. `0`, `false`, `no`, `off`, and `hide` also work. |
 | `otg.base` | `otg.base=https://example.com/onthego/` | Loads the other files from this folder. |
 | `otg.src.<name>` | `otg.src.console=https://…/console.js` | Loads one file from its own URL. `<name>` is `wrapper` or a tool id. |
 
 If the bootstrap code is pasted inline rather than loaded from a URL, there's no folder to load from, so `otg.base` or `otg.src.*` is required.
-
-> [!NOTE]
-> In CodePen, put parameters on the script URL. CodePen shows pens in a preview frame on a separate domain (`*.codepen.dev` in the 2.0 editor, `cdpn.io` in the classic editor), and the query string of the CodePen page you're on isn't reliably passed into that frame, so page-URL parameters may not reach OnTheGo. Parameters on the script URL work in every view.
 
 ## Tools
 
@@ -176,7 +191,7 @@ Lists requests made with `fetch` and `XMLHttpRequest`, including those made befo
 - Filter by type (**Fetch**, **XHR**), show only **Failed** requests, or filter by URL.
 - Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
 
-Requests are captured only when `network` is in `otg.tools`. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
+Requests are captured only when `network` is one of the tools you choose. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.
 
 ## Writing a tool
 
@@ -222,7 +237,7 @@ Serve it as `tools/example.js` next to the other files, or point `otg.src.exampl
 | `ctx.ui.visibleArea()` | `{ top, bottom }` of the part of the viewport the panel doesn't cover. |
 | `ctx.ui.open(id)`, `close()`, `toggle()`, `select(id)`, `isOpen()` | Panel control. |
 
-`ctx.ui` is available from `mount` onward; during `install` the panel may not have loaded yet. The same API is on `window.OnTheGo`, along with `OnTheGo.version` and `OnTheGo.network`, the request log (`entries()` and `subscribe(fn)`), which is `null` unless `network` is in `otg.tools`.
+`ctx.ui` is available from `mount` onward; during `install` the panel may not have loaded yet. The same API is on `window.OnTheGo`, along with `OnTheGo.version` and `OnTheGo.network`, the request log (`entries()` and `subscribe(fn)`), which is `null` unless the Network tool was chosen.
 
 ### Events
 
@@ -253,7 +268,7 @@ npx playwright install chromium
 npm run dev
 ```
 
-`npm run dev` rebuilds `dist/` on every change and serves the demo page at `/demo/index.html`.
+`npm run dev` rebuilds `dist/` on every change and serves the demo page at `/demo/index.html?otg.tools`.
 
 | Command | What it does |
 | --- | --- |

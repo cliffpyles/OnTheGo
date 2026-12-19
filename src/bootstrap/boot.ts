@@ -20,8 +20,12 @@ export interface BootEnvironment {
  * Starts OnTheGo: reads config, installs capture, creates window.OnTheGo,
  * and loads the wrapper and tools. Returns the existing API when OnTheGo is
  * already running, so loading the bootstrap twice is harmless.
+ *
+ * Without an `otg.tools` parameter it does nothing and returns null: the
+ * page runs exactly as if the bootstrap were not there. Capture is only
+ * installed for the tools that use it.
  */
-export function boot(env: BootEnvironment): OnTheGoApi {
+export function boot(env: BootEnvironment): OnTheGoApi | null {
   const { win } = env;
   const existing = win.OnTheGo;
   if (existing && existing.__bootstrapped) return existing;
@@ -31,6 +35,9 @@ export function boot(env: BootEnvironment): OnTheGoApi {
   // Stack frames may omit the query string, so match on the path alone.
   const selfPath = scriptSrc.split(/[?#]/)[0] ?? '';
   const config = readConfig(scriptSrc, win.location.search);
+  const tools = parseTools(config.tools);
+  if (!tools) return null;
+  const { ids, invalid } = tools;
   const base = resolveBase(config, scriptSrc, win.location.href);
 
   let native: OnTheGoApi['nativeConsole'] = {};
@@ -43,11 +50,15 @@ export function boot(env: BootEnvironment): OnTheGoApi {
     selfPath,
     onListenerError: (err) => internalLog('warn', 'A capture listener failed:', err)
   });
-  native = installConsoleCapture(win.console, capture);
-  installErrorCapture(win, capture);
+  // The console and requests are only patched for the tools that show them.
+  if (ids.includes('console')) {
+    native = installConsoleCapture(win.console, capture);
+    installErrorCapture(win, capture);
+  } else {
+    const methods = win.console as unknown as Record<string, OnTheGoApi['nativeConsole'][string]>;
+    native = { log: methods.log, warn: methods.warn, error: methods.error };
+  }
 
-  // Requests are only patched when the network tool will use them.
-  const { ids, invalid } = parseTools(config.tools);
   let network: OnTheGoApi['network'] = null;
   if (ids.includes('network')) {
     const log = createNetworkLog({ onListenerError: (err) => internalLog('warn', 'A network listener failed:', err) });

@@ -1,4 +1,4 @@
-import { boot } from '../../../src/bootstrap/boot.ts';
+import { start } from '../../helpers/start.ts';
 import { fakeWindow } from '../../helpers/fake-window.ts';
 
 describe('wrapper entry', () => {
@@ -20,7 +20,7 @@ describe('wrapper entry', () => {
 
   it('builds the UI once when the bootstrap is running', async () => {
     const { win } = fakeWindow();
-    window.OnTheGo = boot({ win, script: null, load: false });
+    window.OnTheGo = start({ win, script: null, load: false });
     await import('../../../src/wrapper/index.ts');
     const ui = window.OnTheGo.ui;
     expect(ui).not.toBeNull();

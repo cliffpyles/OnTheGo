@@ -13,7 +13,7 @@ spawn(process.execPath, [resolve(root, 'scripts/build.ts'), '--watch'], { stdio:
 const server = await createServer({
   root,
   configFile: false,
-  server: { host: true, open: '/demo/index.html' }
+  server: { host: true, open: '/demo/index.html?otg.tools' }
 });
 await server.listen();
 server.printUrls();

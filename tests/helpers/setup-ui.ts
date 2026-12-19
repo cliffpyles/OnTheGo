@@ -16,8 +16,11 @@ const live: Shell[] = [];
  * and builds the wrapper UI in the real document and viewport.
  */
 export function setupUi(options: { search?: string; before?: (otg: OnTheGoApi) => void } = {}): UiHarness {
-  const fake = fakeWindow({ href: 'https://pen.example/page' + (options.search ?? '') });
+  const url = new URL('https://pen.example/page' + (options.search ?? ''));
+  if (!url.searchParams.has('otg.tools')) url.searchParams.set('otg.tools', 'console');
+  const fake = fakeWindow({ href: url.href });
   const otg = boot({ win: fake.win, script: null, load: false });
+  if (!otg) throw new Error('OnTheGo did not start');
   options.before?.(otg);
   const ui = createShell(otg, window);
   live.push(ui);
