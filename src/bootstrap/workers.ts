@@ -10,10 +10,12 @@
  * `self.location` reports it; relative URLs in `importScripts`, `fetch`,
  * and `XMLHttpRequest` are resolved against the real script instead.
  */
-import type { Capture, NewRecord, Unsubscribe, WorkerEntry, WorkerLog, WorkerMessage } from '../types.ts';
+import type { Capture, NewRecord, Unsubscribe, WorkerConsoleRecord, WorkerEntry, WorkerLog, WorkerMessage } from '../types.ts';
 
 /** Messages kept per worker; older ones are dropped. */
 export const WORKER_MESSAGE_LIMIT = 200;
+/** Console calls kept per worker; older ones are dropped. */
+export const WORKER_LOG_LIMIT = 200;
 
 type WorkerWindow = Window & typeof globalThis;
 
@@ -49,6 +51,13 @@ export function createWorkerLog(options: { onListenerError?: (err: unknown) => v
     },
     changed: notify
   };
+}
+
+export function addWorkerLog(log: WorkerRecorder, entry: WorkerEntry, record: WorkerConsoleRecord): void {
+  entry.logs.push(record);
+  entry.logTotal++;
+  if (entry.logs.length > WORKER_LOG_LIMIT) entry.logs.splice(0, entry.logs.length - WORKER_LOG_LIMIT);
+  log.changed(entry);
 }
 
 export function addWorkerMessage(log: WorkerRecorder, entry: WorkerEntry, message: WorkerMessage): void {
@@ -92,11 +101,20 @@ function send(message) {
 self.addEventListener('unhandledrejection', function (event) {
   send({ type: 'rejection', reason: clean(event.reason) });
 });
+var nativeClose = self.close;
+self.close = function () {
+  send({ type: 'closed' });
+  return nativeClose.apply(self, arguments);
+};
 self.addEventListener('message', function init(event) {
   if (!event.data || event.data.__onthego !== 1) return;
   event.stopImmediatePropagation();
   self.removeEventListener('message', init);
   port = event.ports[0];
+  // The panel pings to see whether the worker's event loop is free.
+  port.onmessage = function (e) {
+    if (e.data && e.data.type === 'ping') send({ type: 'pong', id: e.data.id });
+  };
   queue.splice(0).forEach(send);
 });
 function resolve(url) { try { return new URL(url, target).href; } catch (e) { return url; } }
@@ -156,6 +174,14 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
       return String(url);
     }
   };
+  const describe = (value: unknown): string => {
+    if (value && typeof value === 'object' && 'message' in value) return String((value as { message: unknown }).message);
+    try {
+      return typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
+    } catch {
+      return String(value);
+    }
+  };
   const safely = (fn: () => void) => {
     try {
       fn();
@@ -180,15 +206,31 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
     }));
   }
 
-  function forwarded(entry: WorkerEntry, data: unknown): void {
-    const message = data as { type?: string; method?: string; args?: unknown[]; reason?: unknown };
+  function stopped(entry: WorkerEntry, state: 'terminated' | 'closed'): void {
+    entry.state = state;
+    entry.endedAt = Date.now();
+    delete entry.controls;
+    log.changed(entry);
+  }
+
+  function forwarded(entry: WorkerEntry, data: unknown, pongs: Map<number, (ms: number) => void>): void {
+    const message = data as { type?: string; method?: string; args?: unknown[]; reason?: unknown; id?: number };
     const source = workerLabel(entry);
     if (message.type === 'console' && Array.isArray(message.args)) {
       const method = String(message.method);
       const level = method === 'warn' || method === 'error' || method === 'info' || method === 'debug' ? method : 'log';
+      addWorkerLog(log, entry, { time: Date.now(), method, level, args: message.args });
       options.capture.add({ type: 'console', method, level, args: message.args, source } as NewRecord);
     } else if (message.type === 'rejection') {
+      entry.errors.push({ time: Date.now(), message: 'Unhandled rejection: ' + describe(message.reason) });
+      log.changed(entry);
       options.capture.add({ type: 'rejection', level: 'error', reason: message.reason, source } as NewRecord);
+    } else if (message.type === 'closed') {
+      stopped(entry, 'closed');
+    } else if (message.type === 'pong') {
+      const done = pongs.get(message.id as number);
+      pongs.delete(message.id as number);
+      done?.(0);
     }
   }
 
@@ -216,14 +258,25 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
       safely(() => {
         const entry = log.add({
           kind: 'dedicated', url: absolute, name: init?.name ?? '', type: isModule ? 'module' : 'classic', time: Date.now(),
-          state: 'running', errors: [], messages: [], total: 0, consoleForwarded: wrapped
+          state: 'running', errors: [], messages: [], total: 0, consoleForwarded: wrapped, logs: [], logTotal: 0
         });
         const post = NativeWorker.prototype.postMessage;
         const terminate = NativeWorker.prototype.terminate;
+        const pongs = new Map<number, (ms: number) => void>();
+        const channel = wrapped ? new win.MessageChannel() : null;
+        let pingId = 0;
         entry.controls = {
           post: (data) => instance.postMessage(data),
           terminate: () => instance.terminate()
         };
+        if (channel) {
+          entry.controls.ping = () => new Promise<number>((resolveRoundTrip) => {
+            const id = ++pingId;
+            const sentAt = performance.now();
+            pongs.set(id, () => resolveRoundTrip(performance.now() - sentAt));
+            channel.port1.postMessage({ type: 'ping', id });
+          });
+        }
         Object.defineProperty(instance, 'postMessage', {
           configurable: true, writable: true,
           value: function postMessage(this: Worker, ...args: unknown[]) {
@@ -235,17 +288,12 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
           configurable: true, writable: true,
           value: function terminateWorker(this: Worker) {
             terminate.call(this);
-            safely(() => {
-              entry.state = 'terminated';
-              delete entry.controls;
-              log.changed(entry);
-            });
+            safely(() => stopped(entry, 'terminated'));
           }
         });
         track(instance, entry, null);
-        if (wrapped) {
-          const channel = new win.MessageChannel();
-          channel.port1.onmessage = (event) => safely(() => forwarded(entry, event.data));
+        if (channel) {
+          channel.port1.onmessage = (event) => safely(() => forwarded(entry, event.data, pongs));
           (post as (...a: unknown[]) => void).call(instance, { __onthego: 1 }, [channel.port2]);
         }
       });
@@ -269,7 +317,7 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
         const opts = typeof init === 'string' ? { name: init } : init;
         const entry = log.add({
           kind: 'shared', url: resolve(url), name: opts?.name ?? '', type: opts?.type === 'module' ? 'module' : 'classic', time: Date.now(),
-          state: 'running', errors: [], messages: [], total: 0, consoleForwarded: false
+          state: 'running', errors: [], messages: [], total: 0, consoleForwarded: false, logs: [], logTotal: 0
         });
         const port = shared.port;
         const post = MessagePort.prototype.postMessage;
@@ -291,6 +339,48 @@ export function installWorkerCapture(win: WorkerWindow, log: WorkerRecorder, opt
     undo.push(() => {
       if (win.SharedWorker === Wrapped) win.SharedWorker = NativeShared;
     });
+  }
+
+  // Messages between the page and its service workers, one entry per script.
+  let container: ServiceWorkerContainer | undefined;
+  try {
+    container = win.navigator.serviceWorker;
+  } catch {
+    container = undefined;
+  }
+  const serviceEntries = new Map<string, WorkerEntry>();
+  const serviceEntry = (worker: ServiceWorker | null | undefined): WorkerEntry => {
+    const url = worker?.scriptURL || 'unknown service worker';
+    let entry = serviceEntries.get(url);
+    if (!entry) {
+      entry = log.add({
+        kind: 'service', url, name: '', type: 'classic', time: Date.now(), state: 'running',
+        errors: [], messages: [], total: 0, consoleForwarded: false, logs: [], logTotal: 0
+      });
+      serviceEntries.set(url, entry);
+    }
+    return entry;
+  };
+  if (container) {
+    const onMessage = (event: Event) => safely(() => {
+      const e = event as MessageEvent;
+      addWorkerMessage(log, serviceEntry(e.source as ServiceWorker | null), { dir: 'received', time: Date.now(), data: e.data });
+    });
+    container.addEventListener('message', onMessage);
+    undo.push(() => container?.removeEventListener('message', onMessage));
+    const proto = win.ServiceWorker?.prototype;
+    const nativePost = proto?.postMessage;
+    if (proto && typeof nativePost === 'function') {
+      const postMessage = function postMessage(this: ServiceWorker, ...args: unknown[]) {
+        (nativePost as (...a: unknown[]) => void).apply(this, args);
+        const worker = this;
+        safely(() => addWorkerMessage(log, serviceEntry(worker), { dir: 'sent', time: Date.now(), data: args[0] }));
+      };
+      proto.postMessage = postMessage as ServiceWorker['postMessage'];
+      undo.push(() => {
+        if (proto.postMessage === (postMessage as unknown)) proto.postMessage = nativePost;
+      });
+    }
   }
 
   return () => undo.forEach((fn) => fn());

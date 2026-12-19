@@ -1,6 +1,6 @@
 import { createCapture } from '../../src/bootstrap/capture.ts';
 import {
-  addWorkerMessage, createWorkerLog, installWorkerCapture, WORKER_MESSAGE_LIMIT, workerLabel, wrapperSource, type WorkerRecorder
+  addWorkerLog, addWorkerMessage, createWorkerLog, installWorkerCapture, WORKER_LOG_LIMIT, WORKER_MESSAGE_LIMIT, workerLabel, wrapperSource, type WorkerRecorder
 } from '../../src/bootstrap/workers.ts';
 import type { Capture, ConsoleRecord, ErrorRecord, RejectionRecord, WorkerEntry } from '../../src/types.ts';
 
@@ -42,7 +42,7 @@ describe('the worker log', () => {
     log.subscribe(() => {
       throw new Error('listener');
     });
-    const entry = log.add({ kind: 'dedicated', url: 'u', name: '', type: 'classic', time: 0, state: 'running', errors: [], messages: [], total: 0, consoleForwarded: false });
+    const entry = log.add({ kind: 'dedicated', url: 'u', name: '', type: 'classic', time: 0, state: 'running', errors: [], messages: [], total: 0, consoleForwarded: false, logs: [], logTotal: 0 });
     for (let i = 0; i < WORKER_MESSAGE_LIMIT + 2; i++) addWorkerMessage(log, entry, { dir: 'sent', time: 0, data: i });
     expect([entry.messages.length, entry.total, entry.messages[0]?.data]).toEqual([WORKER_MESSAGE_LIMIT, WORKER_MESSAGE_LIMIT + 2, 2]);
     stop();
@@ -132,6 +132,11 @@ describe('dedicated workers', () => {
     expect(String(logs[4]?.args[0])).toContain('function named');
     const rejection = capture.all().find((r): r is RejectionRecord => r.type === 'rejection');
     expect(rejection?.source).toBe('worker: echo.js');
+    // Kept on the worker too, for its page.
+    const entry = log.entries()[0] as WorkerEntry;
+    expect(entry.logs.map((r) => r.level)).toEqual(['log', 'warn', 'info', 'debug', 'log']);
+    expect([entry.logTotal, entry.logs[0]?.args]).toEqual([5, ['from worker', { n: 1 }]]);
+    await until(() => entry.errors.some((e) => e.message === 'Unhandled rejection: rejected in worker'));
   });
 
   it('forwards console output from module workers', async () => {
@@ -258,3 +263,106 @@ describe('relative URLs', () => {
     expect(log.entries()[0]?.url ?? 'relative.js').toBe('relative.js');
   });
 });
+
+describe('worker state', () => {
+  it('answers pings, and stays silent while its event loop is busy', async () => {
+    const { win, log } = setup({ forward: true });
+    const worker = new win.Worker(fixture('echo.js'));
+    workers.push(worker);
+    const entry = log.entries()[0] as WorkerEntry;
+    const first = await (entry.controls?.ping?.() as Promise<number>);
+    expect(first).toBeGreaterThanOrEqual(0);
+    worker.postMessage('spin');
+    let answered = false;
+    const second = (entry.controls?.ping?.() as Promise<number>).then((ms) => {
+      answered = true;
+      return ms;
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(answered).toBe(false);
+    expect(await second).toBeGreaterThan(200);
+  });
+
+  it('notices a worker that closes itself', async () => {
+    const { win, log } = setup({ forward: true });
+    const worker = new win.Worker(fixture('echo.js'));
+    workers.push(worker);
+    worker.postMessage('close');
+    const entry = log.entries()[0] as WorkerEntry;
+    await until(() => entry.state === 'closed');
+    expect(entry.controls).toBeUndefined();
+    expect(entry.endedAt).toBeGreaterThanOrEqual(entry.time);
+  });
+
+  it('has no ping for workers whose console is not captured', () => {
+    const { win, log } = setup();
+    workers.push(new win.Worker(fixture('echo.js')));
+    expect(log.entries()[0]?.controls?.ping).toBeUndefined();
+  });
+
+  it('keeps the newest console calls', () => {
+    const log = createWorkerLog();
+    const entry = log.add({ kind: 'dedicated', url: 'u', name: '', type: 'classic', time: 0, state: 'running', errors: [], messages: [], total: 0, consoleForwarded: true, logs: [], logTotal: 0 });
+    for (let i = 0; i < WORKER_LOG_LIMIT + 3; i++) addWorkerLog(log, entry, { time: i, method: 'log', level: 'log', args: [i] });
+    expect([entry.logs.length, entry.logTotal, entry.logs[0]?.args]).toEqual([WORKER_LOG_LIMIT, WORKER_LOG_LIMIT + 3, [3]]);
+  });
+});
+
+describe('service worker messages', () => {
+  class FakeServiceWorker extends EventTarget {
+    scriptURL: string;
+    received: unknown[] = [];
+    constructor(url: string) {
+      super();
+      this.scriptURL = url;
+    }
+    postMessage(data: unknown) {
+      this.received.push(data);
+    }
+  }
+
+  /** A message event from a service worker (MessageEvent won't take a fake one as its source). */
+  function fromWorker(data: unknown, source: unknown = null): Event {
+    const event = new Event('message');
+    Object.defineProperty(event, 'data', { value: data });
+    Object.defineProperty(event, 'source', { value: source });
+    return event;
+  }
+
+  function serviceSetup() {
+    const container = new EventTarget();
+    const proto = FakeServiceWorker.prototype;
+    const original = proto.postMessage;
+    const { log, undo } = setup({ win: { navigator: { serviceWorker: container } as unknown as Navigator, ServiceWorker: FakeServiceWorker as unknown as typeof ServiceWorker } });
+    return { container, log, undo, proto, original };
+  }
+
+  it('logs messages both ways, one entry per script, and undoes its patch', () => {
+    const { container, log, undo, proto, original } = serviceSetup();
+    const sw = new FakeServiceWorker('https://pen.example/sw.js');
+    sw.postMessage({ type: 'hello' });
+    expect(sw.received).toEqual([{ type: 'hello' }]);
+    container.dispatchEvent(fromWorker('hi page', sw));
+    container.dispatchEvent(fromWorker('from nowhere'));
+    const entries = log.entries();
+    expect(entries.map((e) => [e.kind, e.url, e.messages.map((m) => [m.dir, m.data])])).toEqual([
+      ['service', 'https://pen.example/sw.js', [['sent', { type: 'hello' }], ['received', 'hi page']]],
+      ['service', 'unknown service worker', [['received', 'from nowhere']]]
+    ]);
+    undo();
+    expect(proto.postMessage).toBe(original);
+    container.dispatchEvent(fromWorker('after undo', sw));
+    expect(log.entries()[0]?.total).toBe(2);
+  });
+
+  it('copes with a navigator that throws, or no ServiceWorker class', () => {
+    const throwing = {} as Navigator;
+    Object.defineProperty(throwing, 'serviceWorker', { get: () => { throw new Error('denied'); } });
+    expect(() => setup({ win: { navigator: throwing } })).not.toThrow();
+    const container = new EventTarget();
+    const { log } = setup({ win: { navigator: { serviceWorker: container } as unknown as Navigator, ServiceWorker: undefined } });
+    container.dispatchEvent(new MessageEvent('message', { data: 1 }));
+    expect(log.entries()).toHaveLength(1);
+  });
+});
+

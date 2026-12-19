@@ -61,6 +61,8 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
     native = { log: methods.log, warn: methods.warn, error: methods.error };
   }
 
+  // Before the network capture wraps it, so OnTheGo's own reads stay out of the log.
+  const nativeFetch = typeof win.fetch === 'function' ? win.fetch.bind(win) : undefined;
   let network: OnTheGoApi['network'] = null;
   if (ids.includes('network')) {
     const log = createNetworkLog({ onListenerError: (err) => internalLog('warn', 'A network listener failed:', err) });
@@ -83,7 +85,8 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
   if (ids.includes('workers')) {
     const log = createWorkerLog({ onListenerError: (err) => internalLog('warn', 'A workers listener failed:', err) });
     const workerSettings = settings('tool:workers');
-    installWorkerCapture(win, log, { capture, forwardConsole: () => workerSettings.get<boolean>('console', false) === true });
+    // On unless turned off in the Workers tool.
+    installWorkerCapture(win, log, { capture, forwardConsole: () => workerSettings.get<boolean>('console', true) !== false });
     workers = log;
   }
 
@@ -109,6 +112,7 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
     base,
     storagePrefix: STORAGE_PREFIX,
     nativeConsole: native,
+    nativeFetch,
     capture,
     network,
     workers,

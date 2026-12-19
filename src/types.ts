@@ -205,26 +205,50 @@ export interface WorkerError {
   colno?: number;
 }
 
-/** A Worker or SharedWorker the page created. */
+/** A console call made inside a worker, kept on the worker's page. */
+export interface WorkerConsoleRecord {
+  /** Epoch milliseconds. */
+  time: number;
+  method: string;
+  level: 'log' | 'info' | 'warn' | 'error' | 'debug';
+  args: unknown[];
+}
+
+/**
+ * A Worker or SharedWorker the page created, or (kind "service") the
+ * messages between the page and one service worker script.
+ */
 export interface WorkerEntry {
   id: number;
-  kind: 'dedicated' | 'shared';
+  kind: 'dedicated' | 'shared' | 'service';
   /** The script URL, resolved against the page. */
   url: string;
   name: string;
   type: 'classic' | 'module';
   /** Epoch milliseconds. */
   time: number;
-  state: 'running' | 'terminated';
+  /** "closed" when the worker called self.close(). */
+  state: 'running' | 'terminated' | 'closed';
+  /** Epoch milliseconds when it stopped. */
+  endedAt?: number;
   errors: WorkerError[];
   /** The most recent messages, oldest first. */
   messages: WorkerMessage[];
   /** How many messages there have been, including ones no longer kept. */
   total: number;
-  /** Whether its console output is forwarded to the Console tool. */
+  /** Whether its console output is captured (shown on its page and in the Console tool). */
   consoleForwarded: boolean;
+  /** The most recent console calls made inside it, oldest first (only when captured). */
+  logs: WorkerConsoleRecord[];
+  /** How many console calls there have been, including ones no longer kept. */
+  logTotal: number;
   /** Lets the panel act on the live worker. */
-  controls?: { post(data: unknown): void; terminate?(): void };
+  controls?: {
+    post(data: unknown): void;
+    terminate?(): void;
+    /** Resolves with the round trip in ms once the worker's event loop answers (captured workers only). */
+    ping?(): Promise<number>;
+  };
 }
 
 /** The workers the bootstrap has seen, when the workers tool is requested. */
@@ -312,6 +336,8 @@ export interface OnTheGoApi {
   base: string | null;
   storagePrefix: string;
   nativeConsole: Partial<Record<string, (...args: unknown[]) => void>>;
+  /** The page's fetch from before any capture was installed, for OnTheGo's own reads (not logged). */
+  nativeFetch?: typeof fetch;
   capture: Capture;
   /** Requests captured since startup; null unless the network tool was requested. */
   network: NetworkLog | null;

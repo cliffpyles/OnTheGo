@@ -1,6 +1,7 @@
 /*!
  * OnTheGo tool: Workers. Lists the workers the page creates, with their
- * messages and errors, and the service workers registered for the origin.
+ * state, console output, messages, errors and source, and the service
+ * workers registered for the origin.
  */
 import { createWorkersView, type WorkersView } from './view.ts';
 
@@ -23,10 +24,13 @@ if (!otg || !otg.__bootstrapped) {
     id: 'workers',
     title: 'Workers',
     mount(container, ctx) {
-      view = createWorkersView(container, ctx, log, serviceWorkerContainer());
+      view = createWorkersView(container, ctx, log, serviceWorkerContainer(), { fetch: otg.nativeFetch });
     },
     show() {
       view?.show();
+    },
+    hide() {
+      view?.hide();
     }
   });
 }

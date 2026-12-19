@@ -186,7 +186,7 @@ describe('boot', () => {
     }
   });
 
-  it('logs workers when the workers tool is requested, forwarding their console when the setting is on', () => {
+  it('logs workers when the workers tool is requested, capturing their console unless the setting is off', () => {
     class FakeWorker extends EventTarget {
       postMessage() {}
       terminate() {}
@@ -197,10 +197,11 @@ describe('boot', () => {
     const api = start({ win, script: null, load: false });
     expect(api.workers).not.toBeNull();
     new (win as unknown as { Worker: typeof Worker }).Worker('w.js');
-    expect(api.workers?.entries().map((e) => [e.url, e.consoleForwarded])).toEqual([['https://pen.example/w.js', false]]);
-    api.settings('tool:workers').set('console', true);
+    expect(api.workers?.entries().map((e) => [e.url, e.consoleForwarded])).toEqual([['https://pen.example/w.js', true]]);
+    api.settings('tool:workers').set('console', false);
     new (win as unknown as { Worker: typeof Worker }).Worker('w2.js');
-    expect(api.workers?.entries()[1]?.consoleForwarded).toBe(true);
+    expect(api.workers?.entries()[1]?.consoleForwarded).toBe(false);
+    expect(typeof api.nativeFetch === 'function' || api.nativeFetch === undefined).toBe(true);
     api.workers?.subscribe(() => {
       throw new Error('listener');
     });

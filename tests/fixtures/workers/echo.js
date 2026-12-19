@@ -11,6 +11,16 @@ self.onmessage = function (event) {
     console.log(function named() {});
     return;
   }
+  if (data === 'close') {
+    self.close();
+    return;
+  }
+  if (data === 'spin') {
+    var until = Date.now() + 600;
+    while (Date.now() < until) { /* keep the event loop busy */ }
+    postMessage('spun');
+    return;
+  }
   if (data === 'reject') {
     Promise.reject(new Error('rejected in worker'));
     return;

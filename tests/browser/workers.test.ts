@@ -1,5 +1,7 @@
 import { addWorkerMessage, createWorkerLog, type WorkerRecorder } from '../../src/bootstrap/workers.ts';
-import { CONFIRM_TIMEOUT, createWorkersView, parseMessage, REDRAW_DELAY, type WorkersView } from '../../src/tools/workers/view.ts';
+import { BUSY_AFTER, CONFIRM_TIMEOUT, consoleNote, createWorkersView, parseMessage, REDRAW_DELAY, SOURCE_LIMIT, stateLabel, TICK, type WorkersView, type WorkersViewOptions } from '../../src/tools/workers/view.ts';
+import { addWorkerLog } from '../../src/bootstrap/workers.ts';
+import { elapsed } from '../../src/shared/format.ts';
 import type { WorkerEntry } from '../../src/types.ts';
 import { destroyAllUi, setupUi } from '../helpers/setup-ui.ts';
 
@@ -21,18 +23,21 @@ function fakeRegistration(scope: string, fields: Partial<ServiceWorkerRegistrati
   } as unknown as ServiceWorkerRegistration;
 }
 
-function setup(options: { log?: WorkerRecorder | null; sw?: Partial<ServiceWorkerContainer> | null; before?: Parameters<typeof setupUi>[0] } = {}) {
+function setup(options: { log?: WorkerRecorder | null; sw?: Partial<ServiceWorkerContainer> | null; before?: Parameters<typeof setupUi>[0]; view?: WorkersViewOptions } = {}) {
   const log = options.log === undefined ? createWorkerLog() : options.log;
-  const sw = options.sw === null ? undefined : ({ controller: null, getRegistrations: () => Promise.resolve([]), ...options.sw } as ServiceWorkerContainer);
+  const sw = options.sw === null ? undefined
+    : options.sw instanceof EventTarget ? (options.sw as ServiceWorkerContainer)
+    : ({ controller: null, getRegistrations: () => Promise.resolve([]), ...options.sw } as ServiceWorkerContainer);
   const harness = setupUi(options.before);
   let view!: WorkersView;
   harness.otg.register({
     id: 'workers',
     mount: (container, ctx) => {
-      view = createWorkersView(container, ctx, log, sw);
+      view = createWorkersView(container, ctx, log, sw, options.view);
       views.push(view);
     },
-    show: () => view.show()
+    show: () => view.show(),
+    hide: () => view.hide()
   });
   harness.ui.open('workers');
   const panel = harness.ui.root.querySelector('.panel[data-tool="workers"]') as HTMLElement;
@@ -48,7 +53,7 @@ function setup(options: { log?: WorkerRecorder | null; sw?: Partial<ServiceWorke
 
 const addWorker = (log: WorkerRecorder, fields: Partial<WorkerEntry> = {}) => log.add({
   kind: 'dedicated', url: 'https://pen.example/js/worker.js', name: '', type: 'classic', time: Date.now(), state: 'running',
-  errors: [], messages: [], total: 0, consoleForwarded: false, ...fields
+  errors: [], messages: [], total: 0, consoleForwarded: false, logs: [], logTotal: 0, ...fields
 });
 const flush = () => new Promise((r) => setTimeout(r, REDRAW_DELAY + 30));
 
@@ -78,20 +83,21 @@ describe('the workers list', () => {
   it('turns console forwarding on and off', () => {
     const h = setup();
     const toggle = h.$('.wk-forward');
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(h.text()).toContain('Turn on Forward worker console');
-    toggle.click();
-    expect([toggle.getAttribute('aria-pressed'), h.otg.settings('tool:workers').get('console', false)]).toEqual(['true', true]);
+    // On by default.
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(h.text()).toContain('self.location is a blob: URL');
     toggle.click();
-    expect(h.otg.settings('tool:workers').get('console', true)).toBe(false);
+    expect([toggle.getAttribute('aria-pressed'), h.otg.settings('tool:workers').get('console', true)]).toEqual(['false', false]);
+    expect(h.text()).toContain('Capture worker console is off');
+    toggle.click();
+    expect(h.otg.settings('tool:workers').get('console', false)).toBe(true);
   });
 
   it('explains when worker capture or service workers are unavailable', () => {
     const h = setup({ log: null, sw: null });
     expect(h.text()).toContain('Worker capture is off.');
     expect(h.text()).toContain('Service workers aren’t available on this page');
-    expect(h.$('.wk-refresh')).toBeNull();
+    expect(h.$('.wk-refresh').hidden).toBe(true);
   });
 });
 
@@ -114,7 +120,9 @@ describe('a worker’s page', () => {
     expect(h.$('.wk-title').textContent).toBe('crunch');
     expect(text).toContain('Namecrunch');
     expect(text).toContain('KindWorker (classic)');
-    expect(text).toContain('ConsoleForwarded to the Console tool');
+    expect(text).toContain('ConsoleCaptured: shown here and in the Console tool.');
+    expect(text).toContain('Errors (3)');
+    expect(h.$('.wk-badge').textContent).toBe('Running');
     expect(text).toContain('09:05:07.008boom (worker.js:3:9)');
     expect(text).toContain('no place (w.js:4)');
     expect(text).toContain('Messages (2)');
@@ -180,8 +188,9 @@ describe('a worker’s page', () => {
     entry.total = 300;
     h.view.open(entry.id);
     expect(h.text()).toContain('Messages (the last 1 of 300)');
-    expect(h.text()).toContain('StateTerminated');
-    expect(h.text()).toContain('ConsoleNot forwarded');
+    expect(h.$('.wk-badge').textContent).toBe('Terminated');
+    expect(h.text()).toContain('Not captured: the worker started while Capture worker console was off.');
+    expect(h.text()).toContain('Ran for');
     expect(h.$('.wk-send-input')).toBeNull();
     h.view.back();
     h.view.open(999);
@@ -214,7 +223,7 @@ describe('service workers', () => {
     const h = setup({ sw: { controller: { scriptURL: 'https://pen.example/sw.js' } as ServiceWorker, getRegistrations: () => Promise.resolve(regs) } });
     await h.until(() => h.text().includes('controls this page'));
     const rows = h.$$('.wk-row:not([data-id])');
-    expect(rows.map((r) => r.querySelector('.wk-meta')?.textContent)).toEqual(['activated · controls this page', 'installed', 'no worker']);
+    expect(rows.map((r) => r.querySelector('.wk-meta')?.textContent)).toEqual(['activated · controls this page', 'installing', 'no worker']);
     rows[1]?.click();
     expect(h.text()).toContain('Waitinghttps://pen.example/app/sw2.js (installed)');
     expect(h.text()).toContain('Installinghttps://pen.example/app/sw3.js (installing)');
@@ -289,3 +298,155 @@ describe('service workers', () => {
     expect(h.text()).not.toContain('late');
   });
 });
+
+describe('live state', () => {
+  it('says whether the worker is free, how long it has run, and when it last talked', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let time = 1_000_000;
+      let answer: ((ms: number) => void) | null = null;
+      const h = setup({ view: { now: () => time } });
+      const entry = addWorker(h.log, {
+        time: time - 65_000, consoleForwarded: true,
+        controls: { post: () => {}, ping: () => new Promise<number>((r) => { answer = r; }) }
+      });
+      addWorkerMessage(h.log, entry, { dir: 'received', time: time - 3000, data: 1 });
+      h.view.open(entry.id);
+      expect(h.$('.wk-live').textContent).toBe('Checking whether it’s free…');
+      expect(h.$('.wk-uptime').textContent).toBe('1 min 5 s');
+      expect(h.$('.wk-last').textContent).toBe('3 s ago (received)');
+      // The ticker only runs while the tab is shown.
+      h.view.show();
+      expect(answer).not.toBeNull();
+      answer!(4.4);
+      await Promise.resolve();
+      expect(h.$('.wk-live').textContent).toBe('Responsive: answered in 4 ms');
+      expect(h.$('.wk-live').className).toBe('wk-live ok');
+      answer = null;
+      time += TICK;
+      vi.advanceTimersByTime(TICK);
+      expect(answer).not.toBeNull();
+      time += BUSY_AFTER + 1500;
+      vi.advanceTimersByTime(TICK);
+      expect(h.$('.wk-live').textContent).toBe('Busy: hasn’t answered for 2 s');
+      expect(h.$('.wk-live').className).toBe('wk-live warn');
+      // A pong from before leaving the page is ignored.
+      const stale = answer!;
+      h.view.back();
+      stale(1);
+      h.view.hide();
+      vi.advanceTimersByTime(TICK * 3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows captured console output, and explains when there is none', () => {
+    const h = setup();
+    const entry = addWorker(h.log, { consoleForwarded: true });
+    addWorkerLog(h.log, entry, { time: 0, method: 'warn', level: 'warn', args: ['careful', { n: 1 }] });
+    h.view.open(entry.id);
+    expect(h.text()).toContain('Console (1)');
+    const row = h.$('.wk-log');
+    expect(row.className).toBe('wk-log warn');
+    expect(row.querySelector('.wk-log-text')?.textContent).toBe('careful');
+    expect(row.querySelector('.i-tree, .i-value')).toBeTruthy();
+    entry.logs.length = 0;
+    h.view.back();
+    h.view.open(entry.id);
+    expect(h.text()).toContain('No console output yet.');
+    entry.logTotal = 250;
+    entry.logs.push({ time: 0, method: 'log', level: 'log', args: ['x'] });
+    h.view.back();
+    h.view.open(entry.id);
+    expect(h.text()).toContain('Console (the last 1 of 250)');
+    const running = addWorker(h.log, { controls: { post: () => {} } });
+    h.view.open(running.id);
+    expect(h.text()).toContain('Whether it’s busy can only be checked for workers whose console is captured.');
+    const closed = addWorker(h.log, { state: 'closed', endedAt: Date.now() });
+    h.view.open(closed.id);
+    expect(h.$('.wk-badge').textContent).toBe('Closed itself');
+  });
+
+  it('reads the script for the Source section', async () => {
+    const responses: Record<string, () => Promise<Response>> = {
+      'https://pen.example/js/worker.js': () => Promise.resolve(new Response('line one\nline two')),
+      'https://pen.example/missing.js': () => Promise.resolve(new Response('', { status: 404, statusText: 'Not Found' })),
+      'https://pen.example/plain.js': () => Promise.resolve(new Response('', { status: 500 })),
+      'blob:https://pen.example/gone': () => Promise.reject(new TypeError('Failed to fetch')),
+      'https://pen.example/big.js': () => Promise.resolve(new Response('x'.repeat(SOURCE_LIMIT + 10)))
+    };
+    const fetch = vi.fn((url: string) => responses[url]!()) as unknown as typeof window.fetch;
+    const h = setup({ view: { fetch } });
+    const show = async (url: string) => {
+      const entry = addWorker(h.log, { url });
+      h.view.open(entry.id);
+      h.$('.wk-source-load').click();
+      await h.until(() => !h.text().includes('Loading…'));
+    };
+    const blank = addWorker(h.log, { url: 'blob:https://pen.example/x' });
+    h.view.open(blank.id);
+    expect(h.text()).toContain('read again from its blob: URL.');
+    await show('https://pen.example/js/worker.js');
+    expect(h.$$('.wk-line').map((l) => l.textContent)).toEqual(['1line one\n', '2line two\n']);
+    expect(h.$('.wk-source-load').textContent).toBe('Reload');
+    await show('https://pen.example/missing.js');
+    expect(h.text()).toContain('Couldn’t read the script: The server answered 404 Not Found.');
+    await show('https://pen.example/plain.js');
+    expect(h.text()).toContain('The server answered 500.');
+    await show('blob:https://pen.example/gone');
+    expect(h.text()).toContain('Failed to fetch (the page may have revoked its blob: URL).');
+    await show('https://pen.example/big.js');
+    expect(h.text()).toContain('Only the first');
+  });
+
+  it('describes states and console capture', () => {
+    expect([stateLabel({ state: 'running' }), stateLabel({ state: 'terminated' }), stateLabel({ state: 'closed' })]).toEqual(['Running', 'Terminated', 'Closed itself']);
+    expect(consoleNote({ kind: 'shared', consoleForwarded: false })).toContain('shared workers are shared by URL');
+    expect(elapsed(-5)).toBe('0 s');
+    expect(elapsed(125_000)).toBe('2 min 5 s');
+    expect(elapsed(120_000)).toBe('2 min');
+    expect(elapsed(3_600_000)).toBe('1 h');
+    expect(elapsed(3_780_000)).toBe('1 h 3 min');
+  });
+});
+
+describe('service worker pages', () => {
+  it('lists messages, sends one to the active worker, and keeps service entries out of the workers list', async () => {
+    const posted: unknown[] = [];
+    const reg = fakeRegistration('https://pen.example/', {
+      active: { scriptURL: 'https://pen.example/sw.js', state: 'activated', postMessage: (d: unknown) => posted.push(d) } as unknown as ServiceWorker
+    });
+    const h = setup({ sw: { getRegistrations: () => Promise.resolve([reg]) } });
+    const messages = addWorker(h.log, { kind: 'service', url: 'https://pen.example/sw.js' });
+    addWorkerMessage(h.log, messages, { dir: 'received', time: 0, data: { cached: 2 } });
+    await h.until(() => h.$$('.wk-row:not([data-id])').length === 1);
+    expect(h.$$('.wk-row[data-id]')).toHaveLength(0);
+    expect(h.$('.wk-row .wk-meta').textContent).toBe('activated · 1 message');
+    h.$('.wk-row').click();
+    expect(h.text()).toContain('Messages (1)');
+    expect(h.text()).toContain('This pageNot controlled');
+    const input = h.$<HTMLInputElement>('.wk-send-input');
+    input.value = '{"type":"ping"}';
+    h.$('.wk-send').click();
+    expect(posted).toEqual([{ type: 'ping' }]);
+    expect(h.$('.wk-source-load')).toBeTruthy();
+  });
+
+  it('redraws when a worker changes state or the page gets a new controller', async () => {
+    const installing = Object.assign(new EventTarget(), { scriptURL: 'https://pen.example/sw.js', state: 'installing' });
+    const reg = Object.assign(new EventTarget(), fakeRegistration('https://pen.example/', { active: null, installing: installing as unknown as ServiceWorker }));
+    const container = Object.assign(new EventTarget(), { controller: null, getRegistrations: vi.fn(() => Promise.resolve([reg])) });
+    const h = setup({ sw: container as unknown as ServiceWorkerContainer });
+    await h.until(() => h.text().includes('installing'));
+    installing.state = 'activated';
+    Object.assign(reg, { active: installing, installing: null });
+    installing.dispatchEvent(new Event('statechange'));
+    await h.until(() => h.$('.wk-row .wk-meta')?.textContent === 'activated');
+    const calls = container.getRegistrations.mock.calls.length;
+    container.dispatchEvent(new Event('controllerchange'));
+    reg.dispatchEvent(new Event('updatefound'));
+    await h.until(() => container.getRegistrations.mock.calls.length >= calls + 2);
+  });
+});
+

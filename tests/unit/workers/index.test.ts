@@ -29,6 +29,9 @@ describe('workers entry', () => {
     otg.tools()[0]?.definition.show?.(document.createElement('div'), otg.tools()[0]?.ctx as never);
     ui.open();
     expect(ui.root.querySelector('.wk-body')?.textContent).toContain('No workers yet.');
+    // Switching away hides it (stopping its live updates).
+    otg.register({ id: 'other', title: 'Other' });
+    expect(() => ui.select('other')).not.toThrow();
     // jsdom has no service workers.
     expect(ui.root.querySelector('.wk-body')?.textContent).toContain('Service workers aren’t available');
   });
