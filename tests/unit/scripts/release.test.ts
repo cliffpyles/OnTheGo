@@ -180,14 +180,14 @@ describe('planRelease', () => {
     expect(planRelease(repo.git)).toMatchObject({ version: '0.1.0' });
   });
 
-  it('sorts release tags newest version first', () => {
+  it('sorts release tags newest version first, by number', () => {
     const repo = project();
-    release(repo);
-    for (let i = 0; i < 10; i++) {
-      repo.commit('fix: ' + i);
-      release(repo);
+    // Tags on commits that have a parent, created directly: sorting does not need full releases.
+    for (const version of ['0.1.9', '0.1.10', '0.2.0', '0.1.8']) {
+      repo.commit('fix: ' + version);
+      repo.git(['tag', '--annotate', '--no-sign', 'v' + version, '-m', 'v' + version]);
     }
-    expect(listReleaseTags(repo.git).slice(0, 3).map((t) => t.name)).toEqual(['v0.1.10', 'v0.1.9', 'v0.1.8']);
+    expect(listReleaseTags(repo.git).map((t) => t.name)).toEqual(['v0.2.0', 'v0.1.10', 'v0.1.9', 'v0.1.8']);
   });
 });
 
