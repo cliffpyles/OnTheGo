@@ -63,8 +63,19 @@ export const CSS = `
   .el-selector .dim { color: var(--muted); }
   .el-source { flex: none; color: var(--muted); font-size: 11px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .el-cond { color: var(--muted); font-size: 11px; }
-  .el-decl { padding-left: 14px; word-break: break-word; }
-  .el-decl.overridden { text-decoration: line-through; opacity: .55; }
+  .el-rule-head { align-items: flex-start; }
+  .el-rule-add {
+    flex: none; width: 28px; height: 24px; margin: -2px -4px 0 0; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer;
+  }
+  .el-decl { display: flex; align-items: flex-start; gap: 6px; padding-left: 2px; word-break: break-word; min-height: 26px; }
+  .el-decl-toggle { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
+  .el-decl-text { flex: 1; min-width: 0; cursor: text; padding: 1px 0; }
+  .el-decl.overridden .el-decl-text { text-decoration: line-through; opacity: .55; }
+  .el-decl.disabled .el-decl-text { text-decoration: line-through; opacity: .45; }
+  .el-decl.editing { padding: 2px 0; }
+  .el-decl-input { flex: 1; font-family: var(--mono); font-size: 16px; height: 32px; }
+  .el-rule-error { margin-top: 4px; }
   .el-prop { color: var(--c-key); }
   .el-important { color: var(--c-kw); }
   .el-textarea, .el-input {

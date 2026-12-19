@@ -5,7 +5,7 @@ import { createOverlay } from './overlay.ts';
 import { createPicker } from './pick.ts';
 import { CSS, ICON_PICK } from './styles.ts';
 import { createTree } from './tree.ts';
-import { renderAttributes, renderBox, renderComputed, renderStyles, type ComputedState } from './views.ts';
+import { renderAttributes, renderBox, renderComputed, renderStyles, type ComputedState, type StylesState } from './views.ts';
 
 export const VIEWS = [
   { id: 'tree', label: 'Tree' },
@@ -56,6 +56,7 @@ export function createElementsView(
   let detailsDirty = true;
   let refreshTimer = 0;
   const computed: ComputedState = { filter: '', showAll: false };
+  const styles: StylesState = { notice: null };
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -150,12 +151,18 @@ export function createElementsView(
       body.appendChild(h('div', { class: 'el-empty' }, 'Select an element in the tree, or tap Pick and then tap something on the page.'));
     } else {
       if (!el.isConnected) body.appendChild(h('div', { class: 'el-note' }, 'This element is no longer in the document.'));
-      if (view === 'styles') renderStyles(body, el, win);
+      if (view === 'styles') renderStyles(body, el, win, rerenderKeepingScroll, styles);
       else if (view === 'computed') renderComputed(body, el, computed, win);
       else if (view === 'box') renderBox(body, el, win);
       else renderAttributes(body, el, renderView);
     }
     detailsDirty = false;
+  }
+
+  function rerenderKeepingScroll(): void {
+    const scroll = body.scrollTop;
+    renderView();
+    body.scrollTop = scroll;
   }
 
   function renderView(): void {

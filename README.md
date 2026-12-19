@@ -28,7 +28,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 ## Features
 
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
-- **Elements**: a DOM tree, tap-to-pick, matched CSS rules, computed styles, the box model, and editable attributes.
+- **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, and editable attributes.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
 - **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
@@ -183,7 +183,7 @@ Inspect and edit the page's DOM.
 - Tap **Pick**, then tap something on the page. You can drag your finger to move the highlight before lifting it, and the tap doesn't reach the page's own handlers.
 - Browse the tree, including open shadow roots. The breadcrumb selects ancestors.
 - **Show** scrolls the page so the element sits above the panel. **$0** logs it to the console, and the selected element is always available as `$0` at the prompt.
-- **Styles** lists matching rules by specificity and source order, strikes through declarations that lose the cascade, and lets you edit the inline style.
+- **Styles** lists matching rules by specificity and source order and strikes through declarations that lose the cascade. Tap a declaration to edit it, uncheck its box to turn it off, or tap **+** on a rule to add one. The inline style is editable as text. Edits apply to the page's own stylesheets and last until it reloads; rules from cross-origin stylesheets can't be read, so they can't be edited.
 - **Computed** shows common properties first; filter or tap **Show all** for the rest.
 - **Box** shows margin, border, padding, and content sizes, plus layout facts.
 - **Attributes** lets you edit, add, and remove attributes, and edit text when the element only contains text.

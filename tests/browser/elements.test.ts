@@ -189,6 +189,79 @@ describe('detail views', () => {
     expect(t.hasAttribute('style')).toBe(false);
   });
 
+  it('turns rule declarations off and on', () => {
+    const h = setup('<style>#tog { width: 30px; height: 10px } .tog { width: 20px }</style><p id="tog" class="tog">x</p>');
+    const el = document.getElementById('tog') as HTMLElement;
+    h.view.select(el);
+    h.tab('styles');
+    const toggle = () => h.$<HTMLInputElement>('.el-decl-toggle[aria-label="Turn off width"]');
+    expect(h.$$('.el-decl.overridden').map((d) => d.textContent)).toEqual(['width: 20px;']);
+    toggle().click();
+    expect(getComputedStyle(el).width).toBe('20px');
+    const off = h.$('.el-decl.disabled');
+    expect(off.textContent).toBe('width: 30px;');
+    expect(h.$$('.el-decl.overridden')).toEqual([]);
+    expect(h.$$('.el-decl-toggle').map((t) => (t as HTMLInputElement).checked)).toEqual([false, true, true]);
+    h.$<HTMLInputElement>('.el-decl-toggle[aria-label="Turn on width"]').click();
+    expect(getComputedStyle(el).width).toBe('30px');
+    expect(h.$$('.el-decl.disabled')).toEqual([]);
+  });
+
+  it('edits, adds, and deletes rule declarations', () => {
+    const h = setup('<style>#ed { width: 30px }</style><p id="ed">x</p>');
+    const el = document.getElementById('ed') as HTMLElement;
+    h.view.select(el);
+    h.tab('styles');
+    h.$('.el-decl-text').click();
+    let input = h.$<HTMLInputElement>('.el-decl-input');
+    expect([input.value, h.ui.root.activeElement]).toEqual(['width: 30px', input]);
+    input.value = 'width: 44px';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    expect(getComputedStyle(el).width).toBe('44px');
+    expect(h.$('.el-decl').textContent).toBe('width: 44px;');
+
+    h.$('.el-rule-add').click();
+    input = h.$<HTMLInputElement>('.el-decl-input');
+    expect(input.getAttribute('aria-label')).toBe('New declaration');
+    input.value = 'height: 12px';
+    input.blur();
+    expect(getComputedStyle(el).height).toBe('12px');
+
+    // Escape leaves it alone; an empty new declaration adds nothing.
+    h.$('.el-decl-text').click();
+    input = h.$<HTMLInputElement>('.el-decl-input');
+    input.value = 'width: 1px';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(getComputedStyle(el).width).toBe('44px');
+    h.$('.el-rule-add').click();
+    h.$<HTMLInputElement>('.el-decl-input').blur();
+    expect(h.$$('.el-decl').map((d) => d.textContent)).toEqual(['width: 44px;', 'height: 12px;']);
+
+    // Other keys type; Enter on a focused declaration opens it; clearing it deletes it.
+    h.$('.el-decl-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(h.$$('.el-decl-input')).toEqual([]);
+    h.$('.el-decl-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    input = h.$<HTMLInputElement>('.el-decl-input');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    input.value = '';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    expect(h.$$('.el-decl').map((d) => d.textContent)).toEqual(['height: 12px;']);
+  });
+
+  it('says when the browser refuses an edit, once', () => {
+    const h = setup('<style>#bad { width: 30px }</style><p id="bad">x</p>');
+    h.view.select(document.getElementById('bad'));
+    h.tab('styles');
+    h.$('.el-decl-text').click();
+    const input = h.$<HTMLInputElement>('.el-decl-input');
+    input.value = 'width: blorp';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    expect(h.$('.el-rule-error').textContent).toBe('Not applied: width: blorp');
+    expect(h.$('.el-decl').textContent).toBe('width: 30px;');
+    h.tab('styles');
+    expect(h.$$('.el-rule-error')).toEqual([]);
+  });
+
   it('shows rule conditions and notes when no rules match', () => {
     const h = setup('<style>@media (min-width: 1px) { #c { top: 1px } }</style><p id="c"></p><b id="none"></b>');
     h.view.select(document.getElementById('c'));

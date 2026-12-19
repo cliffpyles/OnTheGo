@@ -1,5 +1,6 @@
 import { h, span } from '../../shared/dom.ts';
-import { markOverridden, matchedRules, parseDeclarations, type Declaration } from './css.ts';
+import { markOverridden, matchedRules, parseDeclarations, type Declaration, type MatchedRule } from './css.ts';
+import { declarationText, editDeclaration, setDeclarationEnabled, withDisabled } from './edit.ts';
 import { boxMetrics, colorSwatch, fmt, shortLabel, type Sides } from './labels.ts';
 
 type ViewWindow = Window & typeof globalThis;
@@ -27,8 +28,52 @@ function note(text: string): HTMLElement {
 
 // --- Styles -----------------------------------------------------------------
 
-function declRow(decl: Declaration): HTMLElement {
-  return h('div', { class: 'el-decl' + (decl.overridden ? ' overridden' : '') }, [
+/** A message to show under one rule after the next render, such as a refused edit. */
+export interface StylesState {
+  notice: { style: CSSStyleDeclaration; text: string } | null;
+}
+
+interface RuleEditing {
+  style: CSSStyleDeclaration;
+  state: StylesState;
+  rerender: () => void;
+}
+
+/** Replaces row's content with a text field for decl (or a new declaration) until it is committed or cancelled. */
+function startEditing(row: HTMLElement, decl: Declaration | null, editing: RuleEditing): void {
+  const input = h('input', {
+    class: 'el-input el-decl-input', type: 'text', placeholder: 'property: value', enterkeyhint: 'done',
+    'aria-label': decl ? 'Edit ' + decl.prop : 'New declaration', ...PLAIN_INPUT
+  }) as HTMLInputElement;
+  input.value = decl ? declarationText(decl) : '';
+  let done = false;
+  const finish = (commit: boolean) => {
+    if (done) return;
+    done = true;
+    if (commit && (decl || input.value.trim())) {
+      const { rejected } = editDeclaration(editing.style, decl, input.value);
+      if (rejected.length) editing.state.notice = { style: editing.style, text: 'Not applied: ' + rejected.join('; ') };
+    }
+    editing.rerender();
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+  row.classList.add('editing');
+  row.textContent = '';
+  row.appendChild(input);
+  input.focus();
+}
+
+function declRow(decl: Declaration, editing?: RuleEditing): HTMLElement {
+  const text = h('span', { class: 'el-decl-text' }, [
     span('el-prop', decl.prop),
     ': ',
     colorSwatch(decl.value),
@@ -36,12 +81,65 @@ function declRow(decl: Declaration): HTMLElement {
     decl.important ? span('el-important', ' !important') : null,
     ';'
   ]);
+  const row = h('div', { class: 'el-decl' + (decl.overridden ? ' overridden' : '') + (decl.disabled ? ' disabled' : '') }, [text]);
+  if (!editing) return row;
+  const toggle = h('input', {
+    class: 'el-decl-toggle', type: 'checkbox', 'aria-label': (decl.disabled ? 'Turn on ' : 'Turn off ') + decl.prop
+  }) as HTMLInputElement;
+  toggle.checked = !decl.disabled;
+  toggle.addEventListener('change', () => {
+    setDeclarationEnabled(editing.style, decl, toggle.checked);
+    editing.rerender();
+  });
+  row.insertBefore(toggle, text);
+  text.setAttribute('role', 'button');
+  text.setAttribute('tabindex', '0');
+  text.setAttribute('title', 'Edit');
+  text.addEventListener('click', () => startEditing(row, decl, editing));
+  text.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') startEditing(row, decl, editing);
+  });
+  return row;
 }
 
-/** The editable inline style, then matched rules in cascade order. */
-export function renderStyles(body: HTMLElement, el: Element, win: ViewWindow = window as ViewWindow): void {
+function ruleBlock(rule: MatchedRule, state: StylesState, rerender: () => void): HTMLElement {
+  const editing: RuleEditing = { style: rule.style, state, rerender };
+  const selector = span('el-selector', '');
+  rule.selectors.forEach((part, i) => {
+    if (i) selector.appendChild(span('dim', ', '));
+    selector.appendChild(span(rule.matched[i] ? '' : 'dim', part));
+  });
+  const decls = h('div', { class: 'el-decls' }, rule.decls.map((decl) => declRow(decl, editing)));
+  const add = h('button', { class: 'el-rule-add', type: 'button', 'aria-label': 'Add a declaration to ' + rule.selectors.join(', ') }, '+');
+  add.addEventListener('click', () => {
+    const row = h('div', { class: 'el-decl' });
+    decls.appendChild(row);
+    startEditing(row, null, editing);
+  });
+  let notice: HTMLElement | null = null;
+  if (state.notice?.style === rule.style) {
+    notice = h('div', { class: 'el-error el-rule-error' }, state.notice.text);
+    state.notice = null;
+  }
+  return h('div', { class: 'el-rule' }, [
+    rule.conditions.length ? h('div', { class: 'el-cond' }, rule.conditions.join(' › ')) : null,
+    h('div', { class: 'el-rule-head' }, [selector, span('el-source', rule.source), add]),
+    decls,
+    notice
+  ]);
+}
+
+/** The editable inline style, then matched rules in cascade order, each editable. */
+export function renderStyles(
+  body: HTMLElement,
+  el: Element,
+  win: ViewWindow = window as ViewWindow,
+  rerender: () => void = () => {},
+  state: StylesState = { notice: null }
+): void {
   const inline = { decls: parseDeclarations(el.getAttribute('style') || '') };
   const { rules, blocked } = matchedRules(el, win);
+  for (const rule of rules) rule.decls = withDisabled(rule.style, rule.decls);
   markOverridden([inline, ...rules]);
 
   const textarea = h('textarea', {
@@ -56,24 +154,14 @@ export function renderStyles(body: HTMLElement, el: Element, win: ViewWindow = w
 
   const list = section('Matched rules');
   if (!rules.length) list.appendChild(note('No stylesheet rules match this element.'));
-  for (const rule of rules) {
-    const selector = span('el-selector', '');
-    rule.selectors.forEach((part, i) => {
-      if (i) selector.appendChild(span('dim', ', '));
-      selector.appendChild(span(rule.matched[i] ? '' : 'dim', part));
-    });
-    list.appendChild(h('div', { class: 'el-rule' }, [
-      rule.conditions.length ? h('div', { class: 'el-cond' }, rule.conditions.join(' › ')) : null,
-      h('div', { class: 'el-rule-head' }, [selector, span('el-source', rule.source)]),
-      ...rule.decls.map(declRow)
-    ]));
-  }
+  for (const rule of rules) list.appendChild(ruleBlock(rule, state, rerender));
   if (blocked) {
     list.appendChild(note(blocked + ' stylesheet' + (blocked === 1 ? '' : 's') +
       ' could not be read (cross-origin without CORS), so their rules are not listed.'));
   }
   list.appendChild(note('Rules are ordered by specificity and source order. ' +
-    'Struck-through declarations lose to another one; this is an approximation.'));
+    'Struck-through declarations lose to another one; this is an approximation. ' +
+    'Tap a declaration to edit it, the box to turn it off, or + to add one. Edits last until the page reloads.'));
   body.appendChild(list);
 }
 

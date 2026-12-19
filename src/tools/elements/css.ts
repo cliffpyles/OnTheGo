@@ -5,6 +5,8 @@ export interface Declaration {
   value: string;
   important: boolean;
   overridden?: boolean;
+  /** Turned off in the Styles view, so not in the rule. */
+  disabled?: boolean;
 }
 
 export type Specificity = [number, number, number];
@@ -19,6 +21,8 @@ export interface MatchedRule {
   /** Enclosing at-rules, outermost first, e.g. "@media (min-width: 600px)". */
   conditions: string[];
   decls: Declaration[];
+  /** The rule's live declarations, for editing. */
+  style: CSSStyleDeclaration;
 }
 
 export interface Matched {
@@ -196,7 +200,8 @@ export function matchedRules(el: Element, win: CssWindow = window as CssWindow):
       order: position,
       source,
       conditions: conditions.slice(),
-      decls: parseDeclarations((rule.style as CSSStyleDeclaration).cssText)
+      decls: parseDeclarations((rule.style as CSSStyleDeclaration).cssText),
+      style: rule.style as CSSStyleDeclaration
     });
   }
 
@@ -263,11 +268,12 @@ export function markOverridden(blocks: Array<{ decls: Declaration[] }>): void {
   for (const block of blocks) {
     // Within one block the later declaration wins, so visit it first.
     for (const decl of block.decls.slice().reverse()) {
+      if (decl.disabled) continue;
       const current = winners.get(decl.prop);
       if (!current || (decl.important && !current.important)) winners.set(decl.prop, decl);
     }
   }
   for (const block of blocks) {
-    for (const decl of block.decls) decl.overridden = winners.get(decl.prop) !== decl;
+    for (const decl of block.decls) decl.overridden = !decl.disabled && winners.get(decl.prop) !== decl;
   }
 }
