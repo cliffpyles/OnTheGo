@@ -1,0 +1,451 @@
+(function() {
+	// src/shared/dom.ts
+	/** Appends children (nodes, strings, numbers) to parent, skipping null/false. */
+	function append(parent, children) {
+		if (children == null || children === false) return parent;
+		const list = Array.isArray(children) ? children : [children];
+		for (const child of list) {
+			if (child == null || child === false) continue;
+			parent.appendChild(typeof child === "object" ? child : document.createTextNode(String(child)));
+		}
+		return parent;
+	}
+	/**
+	* Small DOM builder.
+	*   h('button', { class: 'x', onclick: fn, 'aria-label': 'Close' }, ['text', node])
+	* Attribute values of null, undefined or false are skipped; true sets an empty attribute.
+	*/
+	function h(tag, attrs, children) {
+		const el = document.createElement(tag);
+		if (attrs) for (const key of Object.keys(attrs)) {
+			const value = attrs[key];
+			if (value == null || value === false) continue;
+			if (key === "class") el.className = String(value);
+			else if (key === "text") el.textContent = String(value);
+			else if (key === "style" && typeof value === "object") Object.assign(el.style, value);
+			else if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value);
+			else el.setAttribute(key, value === true ? "" : String(value));
+		}
+		return append(el, children);
+	}
+	function span(className, text) {
+		const el = document.createElement("span");
+		el.className = className;
+		el.textContent = text;
+		return el;
+	}
+	// src/tools/network/format.ts
+	/** Sizes in the units desktop DevTools use (1 kB = 1000 bytes). */
+	function formatBytes(bytes) {
+		if (bytes == null) return "–";
+		if (bytes < 1e3) return bytes + " B";
+		if (bytes < 1e6) return (bytes / 1e3).toFixed(1) + " kB";
+		return (bytes / 1e3 / 1e3).toFixed(1) + " MB";
+	}
+	function formatDuration(ms) {
+		if (ms == null) return "";
+		if (ms < 1e3) return Math.round(ms) + " ms";
+		return (ms / 1e3).toFixed(2) + " s";
+	}
+	/** A short name for a row (last path segment and query) and where it lives. */
+	function splitUrl(url) {
+		let parsed;
+		try {
+			parsed = new URL(url);
+		} catch {
+			return {
+				name: url,
+				location: ""
+			};
+		}
+		if (parsed.protocol === "data:") return {
+			name: url.length > 60 ? url.slice(0, 60) + "…" : url,
+			location: "data URL"
+		};
+		if (parsed.protocol === "blob:") return {
+			name: url.slice(url.lastIndexOf("/") + 1),
+			location: "blob URL"
+		};
+		const path = parsed.pathname;
+		const slash = path.lastIndexOf("/");
+		const file = path.slice(slash + 1);
+		return {
+			name: (file || parsed.host + path) + parsed.search,
+			location: parsed.origin + (file ? path.slice(0, slash + 1) : "")
+		};
+	}
+	/** Failed requests: network errors, aborts, and HTTP 4xx/5xx. */
+	function isFailed(entry) {
+		return entry.state === "error" || entry.state === "aborted" || (entry.status ?? 0) >= 400;
+	}
+	/** The status column: the HTTP status, or what happened instead. */
+	function statusLabel(entry) {
+		if (entry.state === "error") return "failed";
+		if (entry.state === "aborted") return "aborted";
+		if (entry.status === void 0) return "…";
+		return String(entry.status);
+	}
+	/** Total time, or time to headers while the body is still loading. */
+	function durationOf(entry) {
+		const end = entry.endAt ?? entry.headersAt;
+		return end === void 0 ? null : end - entry.start;
+	}
+	function parseJson(text) {
+		const trimmed = text.trim();
+		if (!trimmed || !/^[[{"]/.test(trimmed)) return { ok: false };
+		try {
+			return {
+				ok: true,
+				value: JSON.parse(trimmed)
+			};
+		} catch {
+			return { ok: false };
+		}
+	}
+	// src/tools/network/styles.ts
+	/** Styles for the network tool (added to the wrapper's shadow root). */
+	var CSS = `
+  .net { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .net-toolbar {
+    flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 8px;
+    border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none;
+  }
+  .net-toolbar::-webkit-scrollbar { display: none; }
+  .net-filter {
+    flex: 1 0 120px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px;
+    border: 1px solid var(--border); background: var(--bg2); color: var(--fg);
+    font: 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .net-chip, .net-btn {
+    flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 13px;
+  }
+  .net-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .net-summary { flex: none; padding: 4px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--bg3); }
+  .net-list {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    font-family: var(--mono); font-size: 12px;
+  }
+  .net-empty, .net-off { padding: 16px; color: var(--muted); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13px; }
+  .net-row {
+    display: grid; grid-template-columns: auto auto 1fr auto; gap: 2px 8px; align-items: baseline;
+    padding: 6px 10px; border-bottom: 1px solid var(--bg3); cursor: pointer; min-height: 44px;
+  }
+  .net-row.filtered { display: none; }
+  .net-row.failed { background: var(--err-bg); color: var(--err-fg); border-bottom-color: var(--err-border); }
+  .net-row.pending { color: var(--muted); }
+  .net-status { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .net-method { color: var(--c-kw); }
+  .net-row.failed .net-method { color: inherit; }
+  .net-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net-time { text-align: right; font-variant-numeric: tabular-nums; }
+  .net-loc {
+    grid-column: 1 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted); font-size: 11px;
+  }
+  .net-size { text-align: right; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .net-row.failed .net-loc, .net-row.failed .net-size { color: inherit; opacity: .8; }
+
+  .net-detail { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .net-detail-head {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+  }
+  .net-detail-title { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net-section { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  .net-section-title {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted);
+  }
+  .net-section-title .net-btn { height: 26px; padding: 0 10px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .net-kv {
+    display: flex; gap: 8px; padding: 3px 10px; font-family: var(--mono); font-size: 12px; word-break: break-all; align-items: baseline;
+  }
+  .net-kv .k { flex: none; width: 34%; color: var(--c-key); word-break: break-word; }
+  .net-kv .v { flex: 1; min-width: 0; }
+  .net-note { padding: 3px 10px; font-size: 12px; color: var(--muted); }
+  .net-error { color: var(--err-fg); }
+  .net-pre {
+    margin: 0; padding: 6px 10px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word;
+  }
+  .net-tree { padding: 2px 6px; font-family: var(--mono); font-size: 12px; }
+`;
+	var KINDS = [
+		{
+			id: "all",
+			label: "All"
+		},
+		{
+			id: "fetch",
+			label: "Fetch"
+		},
+		{
+			id: "xhr",
+			label: "XHR"
+		},
+		{
+			id: "failed",
+			label: "Failed"
+		}
+	];
+	var PLAIN_INPUT = {
+		autocapitalize: "off",
+		autocorrect: "off",
+		autocomplete: "off",
+		spellcheck: "false"
+	};
+	/** Builds the network UI into container and renders requests as they are logged. */
+	function createNetworkView(container, ctx, log) {
+		const { ui } = ctx;
+		ui.addStyle(CSS, "tool:network");
+		const root = h("div", { class: "net" });
+		container.appendChild(root);
+		if (!log) {
+			root.appendChild(h("div", { class: "net-off" }, "Network capture is off. Add \"network\" to the otg.tools parameter in the page URL, so requests are captured from the moment the page starts."));
+			return {
+				open() {},
+				back() {},
+				destroy() {}
+			};
+		}
+		const requests = log;
+		let kind = "all";
+		let text = "";
+		let clearedThrough = 0;
+		let openId = null;
+		const rows = /* @__PURE__ */ new Map();
+		const entries = /* @__PURE__ */ new Map();
+		const rawBodies = /* @__PURE__ */ new Set();
+		const filterInput = h("input", {
+			class: "net-filter",
+			type: "search",
+			placeholder: "Filter URLs",
+			"aria-label": "Filter requests",
+			...PLAIN_INPUT
+		});
+		filterInput.addEventListener("input", () => {
+			text = filterInput.value.trim().toLowerCase();
+			applyFilters();
+		});
+		const chips = KINDS.map((entry) => h("button", {
+			class: "net-chip",
+			type: "button",
+			"data-kind": entry.id,
+			"aria-pressed": String(entry.id === kind),
+			onclick: () => {
+				kind = entry.id;
+				for (const chip of chips) chip.setAttribute("aria-pressed", String(chip.dataset.kind === kind));
+				applyFilters();
+			}
+		}, entry.label));
+		const clear = h("button", {
+			class: "net-btn net-clear",
+			type: "button",
+			onclick: () => clearAll()
+		}, "Clear");
+		const toolbar = h("div", { class: "net-toolbar" }, [
+			filterInput,
+			...chips,
+			clear
+		]);
+		const summary = h("div", {
+			class: "net-summary",
+			role: "status"
+		});
+		const empty = h("div", { class: "net-empty" }, "No requests yet. Requests made with fetch or XMLHttpRequest show up here.");
+		const list = h("div", { class: "net-list" }, [empty]);
+		const listView = h("div", {
+			class: "net",
+			"data-view": "list"
+		}, [
+			toolbar,
+			summary,
+			list
+		]);
+		const detail = h("div", {
+			class: "net-detail",
+			"data-view": "detail",
+			hidden: true
+		});
+		root.append(listView, detail);
+		list.addEventListener("click", (event) => {
+			const row = event.target.closest(".net-row");
+			if (row) open(Number(row.dataset.id));
+		});
+		function matches(entry) {
+			if (kind === "failed" ? !isFailed(entry) : kind !== "all" && entry.kind !== kind) return false;
+			return !text || entry.url.toLowerCase().includes(text);
+		}
+		function buildRow(entry) {
+			const { name, location } = splitUrl(entry.url);
+			const state = isFailed(entry) ? "failed" : entry.state === "pending" ? "pending" : "done";
+			const size = entry.responseBody?.size;
+			const row = h("div", {
+				class: "net-row " + state,
+				"data-id": String(entry.id),
+				role: "button",
+				tabindex: "0"
+			}, [
+				span("net-status", statusLabel(entry)),
+				span("net-method", entry.method),
+				span("net-name", name),
+				span("net-time", formatDuration(durationOf(entry))),
+				span("net-loc", location),
+				span("net-size", (size != null ? formatBytes(size) + " · " : "") + entry.kind)
+			]);
+			row.title = entry.url;
+			row.classList.toggle("filtered", !matches(entry));
+			return row;
+		}
+		function render(entry) {
+			if (entry.id <= clearedThrough) return;
+			entries.set(entry.id, entry);
+			const row = buildRow(entry);
+			const existing = rows.get(entry.id);
+			if (existing) existing.replaceWith(row);
+			else list.appendChild(row);
+			rows.set(entry.id, row);
+			for (const [id, old] of rows) {
+				if (rows.size <= 300) break;
+				old.remove();
+				rows.delete(id);
+				entries.delete(id);
+			}
+			empty.remove();
+			updateSummary();
+			if (openId === entry.id) renderDetail(entry);
+		}
+		function applyFilters() {
+			for (const [id, row] of rows) row.classList.toggle("filtered", !matches(entries.get(id)));
+			updateSummary();
+		}
+		function updateSummary() {
+			const all = Array.from(entries.values());
+			const shown = all.filter(matches);
+			const bytes = shown.reduce((sum, entry) => sum + (entry.responseBody?.size ?? 0), 0);
+			const pending = shown.filter((entry) => entry.state === "pending").length;
+			summary.textContent = (shown.length === all.length ? `${all.length}` : `${shown.length} of ${all.length}`) + ` request${all.length === 1 ? "" : "s"} · ${formatBytes(bytes)}` + (pending ? ` · ${pending} pending` : "");
+		}
+		function clearAll() {
+			const all = requests.entries();
+			clearedThrough = all.length ? all[all.length - 1].id : clearedThrough;
+			for (const row of rows.values()) row.remove();
+			rows.clear();
+			entries.clear();
+			list.appendChild(empty);
+			updateSummary();
+		}
+		function section(title, children, action) {
+			return h("div", { class: "net-section" }, [h("div", { class: "net-section-title" }, [span("", title), action ?? null]), ...children]);
+		}
+		function kv(key, value, cls = "") {
+			return h("div", { class: "net-kv" + (cls ? " " + cls : "") }, [span("k", key), h("span", { class: "v" }, [value])]);
+		}
+		function note(textContent) {
+			return h("div", { class: "net-note" }, textContent);
+		}
+		function headerRows(headers) {
+			if (!headers || !headers.length) return [note("None")];
+			return headers.map(([name, value]) => kv(name, value));
+		}
+		function bodySection(title, key, body) {
+			const children = [];
+			const info = [body.note, body.size != null ? formatBytes(body.size) : null].filter(Boolean).join(" · ");
+			if (info) children.push(note(info));
+			let toggle;
+			if (body.text !== null) {
+				const json = body.truncated ? { ok: false } : parseJson(body.text);
+				const raw = rawBodies.has(key);
+				if (json.ok) toggle = h("button", {
+					class: "net-btn",
+					type: "button",
+					"aria-pressed": String(raw),
+					onclick: () => {
+						if (raw) rawBodies.delete(key);
+						else rawBodies.add(key);
+						renderDetail(entries.get(openId));
+					}
+				}, raw ? "Parsed" : "Raw");
+				if (json.ok && !raw) children.push(h("div", { class: "net-tree" }, [ui.inspect(json.value, { expand: true })]));
+				else children.push(h("pre", { class: "net-pre" }, body.text === "" ? "(empty)" : body.text));
+				if (body.truncated) children.push(note("Only the first part of the body was kept."));
+			}
+			return section(title, children, toggle);
+		}
+		function renderDetail(entry) {
+			const scroll = detail.scrollTop;
+			detail.textContent = "";
+			const back = h("button", {
+				class: "net-btn net-back",
+				type: "button",
+				onclick: () => showList()
+			}, "‹ Requests");
+			detail.appendChild(h("div", { class: "net-detail-head" }, [back, h("span", { class: "net-detail-title" }, entry.method + " " + splitUrl(entry.url).name)]));
+			const status = entry.status !== void 0 ? `${entry.status}${entry.statusText ? " " + entry.statusText : ""}` : entry.state === "pending" ? "Pending" : "–";
+			const general = [
+				kv("URL", entry.url),
+				entry.responseUrl ? kv("Final URL", entry.responseUrl) : null,
+				kv("Method", entry.method),
+				kv("Status", status, isFailed(entry) ? "net-error" : ""),
+				entry.error ? kv(entry.state === "aborted" ? "Aborted" : "Error", entry.error, "net-error") : null,
+				kv("Type", entry.kind === "xhr" ? "XMLHttpRequest" : "fetch"),
+				entry.contentType ? kv("Content type", entry.contentType) : null,
+				kv("Started", new Date(entry.time).toLocaleTimeString()),
+				entry.headersAt !== void 0 ? kv("Waiting", formatDuration(entry.headersAt - entry.start)) : null,
+				entry.endAt !== void 0 ? kv("Total", formatDuration(entry.endAt - entry.start)) : null,
+				entry.responseBody?.size != null ? kv("Size", formatBytes(entry.responseBody.size)) : null
+			];
+			detail.appendChild(section("General", general));
+			detail.appendChild(section("Request headers", [...headerRows(entry.requestHeaders), note("The browser also sends headers that pages cannot see, such as cookies and the user agent.")]));
+			if (entry.requestBody) detail.appendChild(bodySection("Request body", entry.id + ":request", entry.requestBody));
+			if (entry.responseHeaders) {
+				let crossOrigin = false;
+				try {
+					crossOrigin = new URL(entry.url).origin !== new URL(window.location.href).origin;
+				} catch {}
+				detail.appendChild(section("Response headers", [...headerRows(entry.responseHeaders), crossOrigin ? note("Cross-origin responses only show the headers the server exposes to the page.") : null]));
+			}
+			if (entry.responseBody) detail.appendChild(bodySection("Response body", entry.id + ":response", entry.responseBody));
+			detail.scrollTop = scroll;
+		}
+		function open(id) {
+			const entry = entries.get(id);
+			if (!entry) return;
+			openId = id;
+			renderDetail(entry);
+			detail.scrollTop = 0;
+			listView.hidden = true;
+			detail.hidden = false;
+		}
+		function showList() {
+			openId = null;
+			detail.hidden = true;
+			detail.textContent = "";
+			listView.hidden = false;
+		}
+		for (const entry of requests.entries()) render(entry);
+		updateSummary();
+		return {
+			open,
+			back: showList,
+			destroy: requests.subscribe(render)
+		};
+	}
+	// src/tools/network/index.ts
+	/*!
+	* OnTheGo tool: Network. Lists fetch and XMLHttpRequest requests, including
+	* those made before this file loaded, with headers, bodies, and timing.
+	*/
+	var otg = window.OnTheGo;
+	if (!otg || !otg.__bootstrapped) console.warn("[OnTheGo] tools/network.js needs bootstrap.js to run first.");
+	else {
+		const log = otg.network;
+		otg.register({
+			id: "network",
+			title: "Network",
+			mount(container, ctx) {
+				createNetworkView(container, ctx, log);
+			}
+		});
+	}
+})();
