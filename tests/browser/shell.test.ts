@@ -31,13 +31,23 @@ describe('shell rendering', () => {
     expect(launcher.getBoundingClientRect().width).toBe(48);
   });
 
-  it('puts the launcher near the bottom-right corner and keeps it on screen after a resize', () => {
+  it('puts the launcher near the bottom-left corner and keeps it on screen after a resize', () => {
     const { ui } = setupUi();
     const r = q(ui, '.launcher').getBoundingClientRect();
-    expect(Math.round(window.innerWidth - r.right)).toBe(16);
+    expect(Math.round(r.left)).toBe(16);
     expect(Math.round(window.innerHeight - r.bottom)).toBe(16);
+    expect(q(ui, '.launcher').style.right).toBe('');
     window.dispatchEvent(new Event('resize'));
-    expect(q(ui, '.launcher').style.right).toContain('16px');
+    expect(q(ui, '.launcher').style.left).toContain('16px');
+  });
+
+  it('keeps a launcher that was dragged before it moved to the left where it was', () => {
+    const { ui } = setupUi({
+      before: (otg) => otg.settings('wrapper').set('launcher', { right: 116, bottom: 216 })
+    });
+    const r = q(ui, '.launcher').getBoundingClientRect();
+    expect(Math.round(window.innerWidth - r.right)).toBe(116);
+    expect(Math.round(window.innerHeight - r.bottom)).toBe(216);
   });
 
   it('shows a placeholder until a tool registers', () => {
@@ -283,11 +293,11 @@ describe('dragging', () => {
     const launcher = q(ui, '.launcher');
     pointer(launcher, 'pointerdown', 300, 700);
     pointer(launcher, 'pointermove', 302, 701);
-    expect(launcher.style.right).toContain('16px');
-    pointer(launcher, 'pointermove', 200, 500);
-    pointer(launcher, 'pointerup', 200, 500);
+    expect(launcher.style.left).toContain('16px');
+    pointer(launcher, 'pointermove', 400, 500);
+    pointer(launcher, 'pointerup', 400, 500);
     expect(ui.isOpen()).toBe(false);
-    expect(JSON.parse(fake.storage.getItem('onthego:wrapper:launcher') as string)).toEqual({ right: 116, bottom: 216 });
+    expect(JSON.parse(fake.storage.getItem('onthego:wrapper:launcher') as string)).toEqual({ left: 116, bottom: 216 });
   });
 
   it('keeps a dragged launcher on screen', () => {

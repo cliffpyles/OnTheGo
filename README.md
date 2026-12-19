@@ -128,7 +128,7 @@ If the files can't sit together, use `otg.base` or `otg.src.<name>`; see [Config
 
 ## Usage
 
-- Tap the floating button to open the panel, and drag the button to move it. A red badge counts errors that arrived while the panel was closed.
+- Tap the floating button in the bottom-left corner to open the panel, and drag the button to move it. A red badge counts errors that arrived while the panel was closed.
 - Drag the handle at the top of the panel to resize it.
 - Switch tools with the tabs. The panel remembers its size, the launcher's position, and the last tab.
 

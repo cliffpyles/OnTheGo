@@ -22,9 +22,12 @@ interface TabEntry {
 }
 
 interface Position {
-  right: number;
+  left: number;
   bottom: number;
 }
+
+/** Where the launcher starts: the bottom-left corner, clear of CodePen's own console button at the bottom right. */
+export const DEFAULT_LAUNCHER_POSITION: Position = { left: 16, bottom: 16 };
 
 /** Clamps a sheet height to [min(MIN, viewport), viewport - 8]. */
 export function clampHeight(px: number, viewportHeight: number): number {
@@ -34,9 +37,22 @@ export function clampHeight(px: number, viewportHeight: number): number {
 /** Keeps the launcher fully on screen. */
 export function clampLauncher(pos: Position, width: number, height: number): Position {
   return {
-    right: Math.min(Math.max(0, pos.right), Math.max(0, width - LAUNCHER_SIZE)),
+    left: Math.min(Math.max(0, pos.left), Math.max(0, width - LAUNCHER_SIZE)),
     bottom: Math.min(Math.max(0, pos.bottom), Math.max(0, height - LAUNCHER_SIZE))
   };
+}
+
+/**
+ * The saved launcher position, or the default. Positions saved before the
+ * launcher moved to the left were offsets from the right edge; they are
+ * converted so a launcher someone dragged stays where they put it.
+ */
+export function savedLauncherPosition(saved: unknown, width: number): Position {
+  const pos = saved as Partial<Record<'left' | 'right' | 'bottom', unknown>> | null;
+  if (!pos || typeof pos.bottom !== 'number') return { ...DEFAULT_LAUNCHER_POSITION };
+  if (typeof pos.left === 'number') return { left: pos.left, bottom: pos.bottom };
+  if (typeof pos.right === 'number') return { left: width - LAUNCHER_SIZE - pos.right, bottom: pos.bottom };
+  return { ...DEFAULT_LAUNCHER_POSITION };
 }
 
 /**
@@ -260,11 +276,11 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
   // Launcher: tap to open, drag to move
   // -------------------------------------------------------------------------
 
-  let launcherPos: Position = settings.get<Position | null>('launcher', null) ?? { right: 16, bottom: 16 };
+  let launcherPos: Position = savedLauncherPosition(settings.get<unknown>('launcher', null), win.innerWidth);
 
   function placeLauncher(): void {
     launcherPos = clampLauncher(launcherPos, win.innerWidth, win.innerHeight);
-    launcher.style.right = 'calc(' + launcherPos.right + 'px + env(safe-area-inset-right))';
+    launcher.style.left = 'calc(' + launcherPos.left + 'px + env(safe-area-inset-left))';
     launcher.style.bottom = 'calc(' + launcherPos.bottom + 'px + env(safe-area-inset-bottom))';
   }
 
@@ -280,7 +296,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
       const dy = e.clientY - startY;
       if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       dragging = true;
-      launcherPos = { right: start.right - dx, bottom: start.bottom - dy };
+      launcherPos = { left: start.left + dx, bottom: start.bottom - dy };
       placeLauncher();
     };
     const end = (e: PointerEvent) => {

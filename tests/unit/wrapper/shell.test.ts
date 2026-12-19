@@ -1,4 +1,13 @@
-import { clampHeight, clampLauncher, keyboardOffset, LAUNCHER_SIZE, MIN_SHEET_HEIGHT, parseOpen } from '../../../src/wrapper/shell.ts';
+import {
+  clampHeight,
+  clampLauncher,
+  DEFAULT_LAUNCHER_POSITION,
+  keyboardOffset,
+  LAUNCHER_SIZE,
+  MIN_SHEET_HEIGHT,
+  parseOpen,
+  savedLauncherPosition
+} from '../../../src/wrapper/shell.ts';
 
 describe('clampHeight', () => {
   it('keeps the sheet between the minimum and just under the viewport', () => {
@@ -12,11 +21,25 @@ describe('clampHeight', () => {
   });
 });
 
+describe('savedLauncherPosition', () => {
+  it('starts at the bottom-left corner', () => {
+    expect(DEFAULT_LAUNCHER_POSITION).toEqual({ left: 16, bottom: 16 });
+    for (const saved of [null, undefined, 'x', {}, { left: 1 }, { bottom: 2 }, { left: 'a', bottom: 2 }]) {
+      expect(savedLauncherPosition(saved, 390)).toEqual({ left: 16, bottom: 16 });
+    }
+  });
+
+  it('keeps a saved position, converting one measured from the right edge', () => {
+    expect(savedLauncherPosition({ left: 40, bottom: 50 }, 390)).toEqual({ left: 40, bottom: 50 });
+    expect(savedLauncherPosition({ right: 16, bottom: 16 }, 390)).toEqual({ left: 390 - LAUNCHER_SIZE - 16, bottom: 16 });
+  });
+});
+
 describe('clampLauncher', () => {
   it('keeps the button inside the viewport', () => {
-    expect(clampLauncher({ right: -10, bottom: 5000 }, 390, 844)).toEqual({ right: 0, bottom: 844 - LAUNCHER_SIZE });
-    expect(clampLauncher({ right: 20, bottom: 30 }, 390, 844)).toEqual({ right: 20, bottom: 30 });
-    expect(clampLauncher({ right: 20, bottom: 30 }, 10, 10)).toEqual({ right: 0, bottom: 0 });
+    expect(clampLauncher({ left: -10, bottom: 5000 }, 390, 844)).toEqual({ left: 0, bottom: 844 - LAUNCHER_SIZE });
+    expect(clampLauncher({ left: 20, bottom: 30 }, 390, 844)).toEqual({ left: 20, bottom: 30 });
+    expect(clampLauncher({ left: 20, bottom: 30 }, 10, 10)).toEqual({ left: 0, bottom: 0 });
   });
 });
 
