@@ -2,6 +2,7 @@ import type { CaptureRecord, ConsoleRecord, Level, MountedContext, ReplRecord, U
 import { h } from '../../shared/dom.ts';
 import { evaluate, isIncomplete, isThenable } from './evaluate.ts';
 import { formatArgs, locationText, stackOf, textOf } from './format.ts';
+import type { Preservation } from './preserve.ts';
 import { CSS } from './styles.ts';
 
 export const MAX_ROWS = 1000;
@@ -33,7 +34,7 @@ export interface ConsoleView {
 }
 
 /** Builds the console UI into container and starts rendering captured records. */
-export function createConsoleView(container: HTMLElement, ctx: MountedContext): ConsoleView {
+export function createConsoleView(container: HTMLElement, ctx: MountedContext, preservation?: Preservation): ConsoleView {
   const { ui, capture } = ctx;
   ui.addStyle(CSS, 'tool:console');
 
@@ -70,6 +71,20 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
   }
   const clearButton = h('button', { class: 'con-clear', type: 'button' }, 'Clear');
   toolbar.appendChild(clearButton);
+  let preserveButton: HTMLElement | null = null;
+  if (preservation) {
+    const keeper = preservation;
+    const button = h('button', {
+      class: 'con-chip con-preserve', type: 'button', 'aria-pressed': String(keeper.enabled()),
+      title: 'Keep the log when the page reloads or navigates'
+    }, 'Preserve log');
+    button.addEventListener('click', () => {
+      keeper.setEnabled(!keeper.enabled());
+      button.setAttribute('aria-pressed', String(keeper.enabled()));
+    });
+    toolbar.insertBefore(button, clearButton);
+    preserveButton = button;
+  }
 
   const list = h('div', { class: 'con-list', role: 'log', 'aria-live': 'polite' });
   const input = h('textarea', {
@@ -173,7 +188,11 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
   function renderConsole(record: ConsoleRecord): void {
     switch (record.method) {
       case 'clear':
-        clearList(true);
+        if (preservation?.enabled()) {
+          addRow('log', ['console.clear() was ignored because Preserve log is on'], { kind: 'cleared', uncounted: true });
+        } else {
+          clearList(true);
+        }
         return;
       case 'group':
       case 'groupCollapsed': {
@@ -228,7 +247,15 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
   }
 
   function renderRecord(record: CaptureRecord): void {
-    if (record.id <= clearedThrough) return;
+    if (record.id > clearedThrough) renderAny(record);
+  }
+
+  function addNavigation(url: string): void {
+    groupStack = [];
+    addRow('info', ['Navigated to ' + url], { kind: 'navigation', icon: '↻', uncounted: true });
+  }
+
+  function renderAny(record: CaptureRecord): void {
     switch (record.type) {
       case 'console':
         renderConsole(record);
@@ -343,6 +370,7 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
   clearButton.addEventListener('click', () => {
     const all = capture.all();
     clearedThrough = all.length ? (all[all.length - 1] as CaptureRecord).id : clearedThrough;
+    preservation?.clear(clearedThrough);
     clearList(false);
   });
   runButton.addEventListener('click', () => {
@@ -365,6 +393,12 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
     }
   });
 
+  const previous = preservation?.previous() ?? [];
+  for (const entry of previous) {
+    if (entry.kind === 'page') addNavigation(entry.url);
+    else renderAny(entry.record);
+  }
+  if (previous.length) addNavigation(location.href);
   capture.all().forEach(renderRecord);
   const unsubscribe: Unsubscribe = capture.subscribe(renderRecord);
   scrollToBottom();
@@ -374,6 +408,7 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext): 
     run,
     destroy() {
       unsubscribe();
+      preserveButton = null;
       container.textContent = '';
     }
   };

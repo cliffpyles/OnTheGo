@@ -39,6 +39,8 @@ export const CSS = `
     .con-row.kind-input .con-msg { color: var(--fg); }
     .con-row.kind-internal { color: var(--muted); font-style: italic; }
     .con-row.kind-cleared { color: var(--muted); font-style: italic; }
+    .con-row.kind-navigation { color: var(--info-fg); background: var(--bg2); font-weight: 600; }
+    .con-row.kind-navigation .con-icon { color: inherit; }
     .con-stack { margin: 2px 0 0; display: block; margin-left: 0 !important; }
     .con-stack summary { cursor: pointer; color: var(--muted); font-size: 11px; list-style-position: inside; }
     .con-stack pre { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 11px; color: var(--muted); }

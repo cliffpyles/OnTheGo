@@ -1,4 +1,5 @@
 import { createConsoleView, HISTORY_LIMIT, MAX_ROWS, type ConsoleView } from '../../src/tools/console/view.ts';
+import { createPreservation, STORAGE_KEY, toPreserved, type Preservation } from '../../src/tools/console/preserve.ts';
 import type { NewRecord } from '../../src/types.ts';
 import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
 
@@ -18,15 +19,31 @@ interface ConsoleHarness extends UiHarness {
   key(key: string, init?: KeyboardEventInit): KeyboardEvent;
 }
 
-function setupConsole(options: { before?: NonNullable<Parameters<typeof setupUi>[0]>['before'] } = {}): ConsoleHarness {
+interface SetupOptions {
+  before?: NonNullable<Parameters<typeof setupUi>[0]>['before'];
+  /** Gives the view a Preserve log toggle; true starts with it on. */
+  preserve?: boolean;
+}
+
+function setupConsole(options: SetupOptions = {}): ConsoleHarness & { preservation?: Preservation } {
   const harness = setupUi({ before: options.before });
   let view!: ConsoleView;
-  harness.otg.register({ id: 'console', mount: (container, ctx) => (view = createConsoleView(container, ctx)) });
+  let preservation: Preservation | undefined;
+  harness.otg.register({
+    id: 'console',
+    install(ctx) {
+      if (options.preserve === undefined) return;
+      ctx.settings.set('preserve', options.preserve);
+      preservation = createPreservation({ storage: () => sessionStorage, settings: ctx.settings, url: 'https://x.test/a', startedAt: 1 });
+    },
+    mount: (container, ctx) => (view = createConsoleView(container, ctx, preservation))
+  });
   harness.ui.open();
   const panel = harness.ui.root.querySelector('.panel[data-tool="console"]') as HTMLElement;
   const input = panel.querySelector('.con-input') as HTMLTextAreaElement;
   return {
     ...harness,
+    preservation,
     view,
     panel,
     input,
@@ -353,3 +370,62 @@ describe('lifecycle', () => {
     expect(c.input.getBoundingClientRect().height).toBeGreaterThan(start);
   });
 });
+
+describe('preserve log', () => {
+  afterEach(() => sessionStorage.clear());
+  const saved = (entries: unknown[]) => sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  const old = (id: number, args: unknown[]) => toPreserved({ id, time: 0, level: 'log', type: 'console', method: 'log', args });
+
+  it('has no toggle without preservation', () => {
+    expect(setupConsole().panel.querySelector('.con-preserve')).toBeNull();
+  });
+
+  it('turns Preserve log on and off from the toolbar', () => {
+    const c = setupConsole({ preserve: false });
+    const toggle = c.panel.querySelector('.con-preserve') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    toggle.click();
+    expect([toggle.getAttribute('aria-pressed'), c.preservation?.enabled()]).toEqual(['true', true]);
+    toggle.click();
+    expect([toggle.getAttribute('aria-pressed'), c.preservation?.enabled()]).toEqual(['false', false]);
+  });
+
+  it('shows earlier pages’ messages above this page’s, with a line for each navigation', () => {
+    saved([
+      { kind: 'page', url: 'https://x.test/first', time: 0 },
+      { kind: 'record', record: toPreserved({ id: 1, time: 0, level: 'log', type: 'console', method: 'group', args: ['open group'] }) },
+      { kind: 'record', record: old(2, ['in group', { $otg: 'undefined' }]) },
+      { kind: 'page', url: 'https://x.test/second', time: 0 },
+      { kind: 'record', record: old(1, ['second page']) }
+    ]);
+    const c = setupConsole({ preserve: true, before: (otg) => otg.capture.add(log('this page')) });
+    expect(c.texts()).toEqual([
+      'Navigated to https://x.test/first', 'in groupundefined',
+      'Navigated to https://x.test/second', 'second page',
+      'Navigated to ' + location.href, 'this page'
+    ]);
+    // A group left open on an earlier page doesn't swallow later messages.
+    expect(c.rows().find((r) => r.textContent?.includes('second page'))?.closest('.con-group')).toBeNull();
+    expect(c.rows().filter((r) => r.classList.contains('kind-navigation'))).toHaveLength(3);
+  });
+
+  it('ignores console.clear() while Preserve log is on', () => {
+    const c = setupConsole({ preserve: true });
+    c.add(log('kept'));
+    c.add({ type: 'console', method: 'clear', level: 'log', args: [] });
+    expect(c.texts()).toEqual(['kept', 'console.clear() was ignored because Preserve log is on']);
+  });
+
+  it('clears earlier pages’ messages too, and leaves cleared messages out of what it saves', () => {
+    saved([{ kind: 'page', url: 'https://x.test/first', time: 0 }, { kind: 'record', record: old(1, ['old']) }]);
+    const c = setupConsole({ preserve: true });
+    c.add(log('cleared'));
+    (c.panel.querySelector('.con-clear') as HTMLButtonElement).click();
+    c.add(log('after'));
+    expect(c.texts()).toEqual(['after']);
+    c.preservation?.save(c.otg.capture.all());
+    const entries = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]') as Array<{ kind: string; record?: { args: unknown[] } }>;
+    expect(entries.map((e) => e.record?.args[0] ?? e.kind)).toEqual(['page', 'after']);
+  });
+});
+

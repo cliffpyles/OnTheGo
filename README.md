@@ -174,6 +174,7 @@ Shows everything the page logs, including what happened before the panel loaded.
 - Type JavaScript at the bottom and tap **Run** or press Enter. Enter adds a newline while brackets are still open, and top-level `await` works. Up and Down on a hardware keyboard step through history.
 - Curly quotes and dashes from iOS smart punctuation are repaired when they cause a syntax error.
 - Elements logged to the console have a ⌖ button that opens them in the Elements tool.
+- Turn on **Preserve log** to keep messages when the page reloads or navigates within the tab. Each page starts with a "Navigated to" line, and `console.clear()` is ignored while it is on. Objects from earlier pages are copies, so they can't be expanded further than a few levels, and functions and elements show as text.
 
 ### Elements
 
