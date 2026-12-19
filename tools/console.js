@@ -182,6 +182,20 @@
     }
   }
 
+  // The stack of an error without its first line when that line only
+  // repeats "Name: message", which the row already shows.
+  function stackOf(err) {
+    let stack = '';
+    try {
+      stack = OTG.capture.cleanStack(err.stack);
+    } catch (e) {
+      return '';
+    }
+    const lines = stack.split('\n');
+    if (lines.length && lines[0].trim() === textOf(err)) lines.shift();
+    return lines.join('\n').trim();
+  }
+
   function locationText(record) {
     if (!record.filename) return '';
     let file = record.filename;
@@ -488,10 +502,9 @@
       case 'error': {
         const err = record.error;
         const hasError = err !== null && typeof err === 'object';
-        const stack = hasError && err.stack ? OTG.capture.cleanStack(err.stack) : '';
         addRow('error', ['Uncaught ' + (hasError ? textOf(err) : record.message)], {
           location: locationText(record),
-          stack: stack && stack !== textOf(err) ? stack : ''
+          stack: hasError ? stackOf(err) : ''
         });
         break;
       }
@@ -499,7 +512,7 @@
         const reason = record.reason;
         const isErr = reason instanceof Error;
         addRow('error', ['Uncaught (in promise) ', isErr ? textOf(reason) : ui.inspect(reason)], {
-          stack: isErr && reason.stack ? OTG.capture.cleanStack(reason.stack) : ''
+          stack: isErr ? stackOf(reason) : ''
         });
         break;
       }
@@ -530,7 +543,7 @@
       const isErr = err instanceof Error;
       addRow('error', [(record.label ? record.label + ' ' : 'Uncaught ') + (isErr ? textOf(err) : ''),
         isErr ? null : ui.inspect(err)], {
-        stack: isErr && err.stack ? err.stack : ''
+        stack: isErr ? stackOf(err) : ''
       });
     }
   }

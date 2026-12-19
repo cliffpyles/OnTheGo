@@ -244,7 +244,8 @@
     const name = constructorName(value);
     if (kind === 'array' || kind === 'typedarray') {
       const length = safe(() => value.length, 0);
-      const label = (kind === 'array' && name === 'Array' ? '' : name) + '(' + length + ')';
+      // Top level reads "(3) [1, 2, 3]"; nested reads "Array(3)", as in desktop DevTools.
+      const label = (kind === 'array' && name === 'Array' && depth === 0 ? '' : name) + '(' + length + ')';
       frag.appendChild(span('v-type', label));
       if (depth > 0) return frag;
       frag.appendChild(document.createTextNode(' ['));
