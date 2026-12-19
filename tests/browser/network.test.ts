@@ -1,0 +1,312 @@
+import { BODY_TEXT_LIMIT, createNetworkLog, type NetworkRecorder, type NewEntry } from '../../src/bootstrap/network.ts';
+import { createNetworkView, MAX_ROWS, type NetworkView } from '../../src/tools/network/view.ts';
+import type { NetworkEntry } from '../../src/types.ts';
+import { destroyAllUi, setupUi, type UiHarness } from '../helpers/setup-ui.ts';
+
+interface Harness extends UiHarness {
+  log: NetworkRecorder;
+  view: NetworkView;
+  panel: HTMLElement;
+  $<T extends Element = HTMLElement>(selector: string): T;
+  $$(selector: string): HTMLElement[];
+  visibleRows(): string[];
+  request(fields?: Partial<NewEntry>): NetworkEntry;
+}
+
+const views: NetworkView[] = [];
+
+function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRecorder) => void } = {}): Harness {
+  const log = options.log === undefined ? createNetworkLog() : options.log;
+  if (log) options.before?.(log);
+  const harness = setupUi();
+  let view!: NetworkView;
+  harness.otg.register({
+    id: 'network',
+    mount: (container, ctx) => {
+      view = createNetworkView(container, ctx, log);
+      views.push(view);
+    }
+  });
+  harness.ui.open('network');
+  const panel = harness.ui.root.querySelector('.panel[data-tool="network"]') as HTMLElement;
+  const $ = <T extends Element = HTMLElement>(selector: string) => {
+    const found = panel.querySelector<T>(selector);
+    if (!found) throw new Error('No element for ' + selector);
+    return found;
+  };
+  const $$ = (selector: string) => Array.from(panel.querySelectorAll<HTMLElement>(selector));
+  return {
+    ...harness,
+    log: log as NetworkRecorder,
+    view,
+    panel,
+    $,
+    $$,
+    visibleRows: () => $$('.net-row:not(.filtered) .net-name').map((n) => n.textContent ?? ''),
+    request: (fields = {}) => (log as NetworkRecorder).start({
+      kind: 'fetch', method: 'GET', url: 'https://api.example/v1/items', time: Date.parse('2026-12-19T12:00:00Z'),
+      start: 1000, requestHeaders: [], requestBody: null, ...fields
+    })
+  };
+}
+
+const done = (fields: Partial<NetworkEntry> = {}): Partial<NetworkEntry> => ({
+  state: 'done', status: 200, statusText: 'OK', contentType: 'application/json',
+  responseHeaders: [['content-type', 'application/json']], headersAt: 1040, endAt: 1100,
+  responseBody: { text: '{"items":[1,2]}', size: 15, truncated: false }, ...fields
+});
+
+afterEach(() => {
+  while (views.length) views.pop()?.destroy();
+  destroyAllUi();
+});
+
+describe('request list', () => {
+  it('explains how to turn capture on when there is no log', () => {
+    const h = setup({ log: null });
+    expect(h.panel.textContent).toContain('Network capture is off. Add "network" to the otg.tools parameter');
+    expect(() => {
+      h.view.open(1);
+      h.view.back();
+      h.view.destroy();
+    }).not.toThrow();
+  });
+
+  it('starts empty, then shows requests logged before and after it opened', () => {
+    const h = setup({
+      before: (log) => log.start({ kind: 'xhr', method: 'POST', url: 'https://api.example/v1/early', time: 0, start: 0, requestHeaders: [], requestBody: null })
+    });
+    expect(h.visibleRows()).toEqual(['early']);
+    h.request();
+    expect(h.visibleRows()).toEqual(['early', 'items']);
+    expect(h.$$('.net-empty')).toHaveLength(0);
+
+    const empty = setup();
+    expect(empty.$('.net-empty').textContent).toContain('No requests yet');
+    expect(empty.$('.net-summary').textContent).toBe('0 requests · 0 B');
+  });
+
+  it('shows status, method, name, time, location, size, and kind, and updates a row as the request progresses', () => {
+    const h = setup();
+    const entry = h.request({ url: 'https://api.example/v1/items?page=2' });
+    const cells = () => {
+      const row = h.$('.net-row');
+      return ['status', 'method', 'name', 'time', 'loc', 'size'].map((c) => row.querySelector('.net-' + c)?.textContent);
+    };
+    expect(cells()).toEqual(['…', 'GET', 'items?page=2', '', 'https://api.example/v1/', 'fetch']);
+    expect(h.$('.net-row').classList.contains('pending')).toBe(true);
+    expect(h.$('.net-summary').textContent).toBe('1 request · 0 B · 1 pending');
+    h.log.update(entry, { status: 200, headersAt: 1040 });
+    expect(cells()[3]).toBe('40 ms');
+    h.log.update(entry, done());
+    expect(cells()).toEqual(['200', 'GET', 'items?page=2', '100 ms', 'https://api.example/v1/', '15 B · fetch']);
+    expect(h.$$('.net-row')).toHaveLength(1);
+    expect(h.$('.net-row').title).toBe('https://api.example/v1/items?page=2');
+    expect(h.$('.net-summary').textContent).toBe('1 request · 15 B');
+  });
+
+  it('highlights failed requests', () => {
+    const h = setup();
+    h.log.update(h.request(), done({ status: 404 }));
+    h.log.update(h.request(), { state: 'error', error: 'TypeError: Failed to fetch', endAt: 1003 });
+    h.log.update(h.request(), { state: 'aborted', error: 'Aborted' });
+    expect(h.$$('.net-row').map((r) => [r.classList.contains('failed'), r.querySelector('.net-status')?.textContent]))
+      .toEqual([[true, '404'], [true, 'failed'], [true, 'aborted']]);
+  });
+
+  it('filters by kind, failure, and URL text', () => {
+    const h = setup();
+    h.log.update(h.request({ url: 'https://api.example/users' }), done());
+    h.log.update(h.request({ kind: 'xhr', url: 'https://api.example/Orders' }), done({ status: 500 }));
+    h.request({ url: 'https://cdn.example/app.css' });
+    const chip = (kind: string) => h.$(`.net-chip[data-kind="${kind}"]`);
+    chip('xhr').click();
+    expect(h.visibleRows()).toEqual(['Orders']);
+    expect(chip('xhr').getAttribute('aria-pressed')).toBe('true');
+    expect(chip('all').getAttribute('aria-pressed')).toBe('false');
+    expect(h.$('.net-summary').textContent).toBe('1 of 3 requests · 15 B');
+    chip('fetch').click();
+    expect(h.visibleRows()).toEqual(['users', 'app.css']);
+    chip('failed').click();
+    expect(h.visibleRows()).toEqual(['Orders']);
+    chip('all').click();
+    const filter = h.$<HTMLInputElement>('.net-filter');
+    filter.value = '  API.EXAMPLE/ ';
+    filter.dispatchEvent(new Event('input'));
+    expect(h.visibleRows()).toEqual(['users', 'Orders']);
+    // New and updated rows respect the filter.
+    h.request({ url: 'https://elsewhere.example/x' });
+    h.request({ url: 'https://api.example/new' });
+    expect(h.visibleRows()).toEqual(['users', 'Orders', 'new']);
+  });
+
+  it('clears the list without bringing old requests back when they update', () => {
+    const h = setup();
+    const old = h.request();
+    h.$('.net-clear').click();
+    expect(h.$$('.net-row')).toHaveLength(0);
+    expect(h.$('.net-empty')).toBeTruthy();
+    h.log.update(old, done());
+    expect(h.$$('.net-row')).toHaveLength(0);
+    h.request({ url: 'https://api.example/fresh' });
+    expect(h.visibleRows()).toEqual(['fresh']);
+    h.$('.net-clear').click();
+    h.$('.net-clear').click();
+    expect(h.$('.net-summary').textContent).toBe('0 requests · 0 B');
+  });
+
+  it('clears an empty list', () => {
+    const h = setup();
+    expect(() => h.$('.net-clear').click()).not.toThrow();
+  });
+
+  it(`keeps at most ${MAX_ROWS} rows`, () => {
+    const log = createNetworkLog({ limit: MAX_ROWS + 10 });
+    const h = setup({ log });
+    for (let i = 0; i < MAX_ROWS + 5; i++) h.request({ url: 'https://api.example/r' + i });
+    expect(h.$$('.net-row')).toHaveLength(MAX_ROWS);
+    expect(h.$('.net-row .net-name').textContent).toBe('r5');
+  });
+
+  it('stops updating after destroy', () => {
+    const h = setup();
+    h.view.destroy();
+    h.request();
+    expect(h.$$('.net-row')).toHaveLength(0);
+  });
+});
+
+describe('request details', () => {
+  it('opens from a row and returns to the list', () => {
+    const h = setup();
+    h.log.update(h.request(), done());
+    h.$('.net-row').click();
+    expect(h.$('[data-view="list"]').hidden).toBe(true);
+    expect(h.$('.net-detail').hidden).toBe(false);
+    expect(h.$('.net-detail-title').textContent).toBe('GET items');
+    h.$('.net-back').click();
+    expect(h.$('[data-view="list"]').hidden).toBe(false);
+    expect(h.$('.net-detail').hidden).toBe(true);
+    expect(h.$('.net-detail').textContent).toBe('');
+  });
+
+  it('ignores clicks outside rows and unknown ids', () => {
+    const h = setup();
+    h.request();
+    h.$('.net-list').click();
+    h.view.open(999);
+    expect(h.$('.net-detail').hidden).toBe(true);
+  });
+
+  it('shows general facts, headers, and bodies', () => {
+    const h = setup();
+    const entry = h.request({
+      method: 'POST', requestHeaders: [['X-Token', 'abc']],
+      requestBody: { text: 'name=Ada', size: 8, truncated: false, note: 'FormData' }
+    });
+    h.log.update(entry, done({ responseUrl: 'https://api.example/v2/items', responseHeaders: [['content-type', 'application/json'], ['x-id', '7']] }));
+    h.view.open(entry.id);
+    const facts = Object.fromEntries(Array.from((h.$$('.net-section')[0] as HTMLElement).querySelectorAll('.net-kv')).map((kv) => [kv.querySelector('.k')?.textContent, kv.querySelector('.v')?.textContent]));
+    expect(facts).toMatchObject({
+      URL: 'https://api.example/v1/items', 'Final URL': 'https://api.example/v2/items', Method: 'POST', Status: '200 OK',
+      Type: 'fetch', 'Content type': 'application/json', Waiting: '40 ms', Total: '100 ms', Size: '15 B'
+    });
+    expect(facts.Started).toBe(new Date(entry.time).toLocaleTimeString());
+    const titles = h.$$('.net-section-title > span:first-child').map((s) => s.textContent);
+    expect(titles).toEqual(['General', 'Request headers', 'Request body', 'Response headers', 'Response body']);
+    expect(h.panel.textContent).toContain('X-Tokenabc');
+    expect(h.panel.textContent).toContain('x-id7');
+    expect(h.panel.textContent).toContain('FormData · 8 B');
+    expect(h.$$('.net-section')[2]?.querySelector('.net-pre')?.textContent).toBe('name=Ada');
+    expect(h.panel.textContent).toContain('cookies and the user agent');
+    expect(h.panel.textContent).toContain('Cross-origin responses only show the headers the server exposes');
+  });
+
+  it('shows JSON bodies as an expandable tree, with a raw view', () => {
+    const h = setup();
+    const entry = h.request();
+    h.log.update(entry, done());
+    h.view.open(entry.id);
+    const toggle = () => h.$('.net-section:last-child .net-btn');
+    expect(h.$('.net-section:last-child .net-tree')).toBeTruthy();
+    expect(h.$('.net-section:last-child .net-tree').textContent).toContain('items');
+    expect(toggle().textContent).toBe('Raw');
+    toggle().click();
+    expect(h.$('.net-section:last-child .net-pre').textContent).toBe('{"items":[1,2]}');
+    expect(toggle().textContent).toBe('Parsed');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    toggle().click();
+    expect(h.$('.net-section:last-child .net-tree')).toBeTruthy();
+  });
+
+  it('shows plain, empty, truncated, and uncaptured bodies', () => {
+    const h = setup();
+    const show = (body: NonNullable<NetworkEntry['responseBody']>) => {
+      const entry = h.request();
+      h.log.update(entry, done({ responseBody: body }));
+      h.view.open(entry.id);
+      return h.$('.net-section:last-child');
+    };
+    expect(show({ text: '<p>hi</p>', size: 9, truncated: false }).querySelector('.net-pre')?.textContent).toBe('<p>hi</p>');
+    expect(show({ text: '', size: 0, truncated: false }).querySelector('.net-pre')?.textContent).toBe('(empty)');
+    const truncated = show({ text: '{"a":', size: BODY_TEXT_LIMIT * 2, truncated: true });
+    expect(truncated.querySelector('.net-tree')).toBeNull();
+    expect(truncated.textContent).toContain('Only the first part of the body was kept.');
+    const skipped = show({ text: null, size: null, truncated: false, note: 'Not captured (image/png)' });
+    expect(skipped.textContent).toBe('Response bodyNot captured (image/png)');
+    const nothing = show({ text: null, size: null, truncated: false });
+    expect(nothing.textContent).toBe('Response body');
+  });
+
+  it('shows pending and failed requests', () => {
+    const h = setup();
+    const pending = h.request({ kind: 'xhr', url: 'https://' + location.host + '/same-origin' });
+    h.view.open(pending.id);
+    const status = () => h.$$('.net-kv').find((kv) => kv.querySelector('.k')?.textContent === 'Status') as HTMLElement;
+    expect(status().textContent).toBe('StatusPending');
+    expect(h.panel.textContent).toContain('TypeXMLHttpRequest');
+    expect(h.$$('.net-section-title > span:first-child').map((s) => s.textContent)).toEqual(['General', 'Request headers']);
+    expect(h.panel.textContent).toContain('Request headersNone');
+
+    h.log.update(pending, { state: 'error', error: 'Network error', endAt: 1500 });
+    expect(status().textContent).toBe('Status–');
+    expect(status().classList.contains('net-error')).toBe(true);
+    expect(h.panel.textContent).toContain('ErrorNetwork error');
+    expect(h.panel.textContent).toContain('Total500 ms');
+
+    const aborted = h.request();
+    h.log.update(aborted, { state: 'aborted', error: 'Aborted' });
+    h.view.open(aborted.id);
+    expect(h.panel.textContent).toContain('AbortedAborted');
+  });
+
+  it('omits the cross-origin note for same-origin requests and copes with odd URLs', () => {
+    const h = setup();
+    const same = h.request({ url: location.origin + '/api' });
+    h.log.update(same, done({ responseHeaders: [] }));
+    h.view.open(same.id);
+    expect(h.panel.textContent).not.toContain('Cross-origin');
+    expect(h.panel.textContent).toContain('Response headersNone');
+    const odd = h.request({ url: 'not a url' });
+    h.log.update(odd, done({ statusText: '' }));
+    h.view.open(odd.id);
+    expect(h.panel.textContent).not.toContain('Cross-origin');
+    expect(h.panel.textContent).toContain('Status200');
+  });
+
+  it('updates the open request live and keeps the scroll position', () => {
+    const h = setup();
+    const entry = h.request({ requestHeaders: Array.from({ length: 40 }, (_, i) => ['x-h' + i, String(i)] as [string, string]) });
+    h.view.open(entry.id);
+    const detail = h.$('.net-detail');
+    detail.scrollTop = 200;
+    h.log.update(entry, done());
+    expect(h.panel.textContent).toContain('Status200 OK');
+    expect(detail.scrollTop).toBe(200);
+    // Updates to other requests leave the open one alone.
+    const other = h.request();
+    h.log.update(other, done({ status: 500 }));
+    expect(h.$('.net-detail-title').textContent).toBe('GET items');
+    expect(h.panel.textContent).toContain('Status200 OK');
+  });
+});
