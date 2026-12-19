@@ -192,7 +192,7 @@
       console.info('Info: 3 items in stock');
       console.warn('Warning: price list is 2 days old');
       console.error('Error: could not reach the loyalty service');
-      console.assert(shop.menu.length > 100, 'Assertion failed: expected more than 100 menu items, got %d', shop.menu.length);
+      console.assert(shop.menu.length > 100, 'expected more than 100 menu items, got %d', shop.menu.length);
       done('console', 'Logged every level.');
     },
     'log-styled': function () {
