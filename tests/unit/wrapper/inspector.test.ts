@@ -197,6 +197,8 @@ describe('preview', () => {
     expect(previewText(new Point())).toBe('Point {x: 1}');
     expect(previewText(new Point(), 1)).toBe('Point');
     expect(previewText({}, 1)).toBe('{…}');
+    expect(previewText(Object.prototype, 1)).toBe('Object');
+    expect(previewText(Point.prototype, 1)).toBe('Point');
   });
 
   it('renders functions, errors and nodes', () => {
@@ -293,7 +295,7 @@ describe('createInspector', () => {
     expect(Array.from(body.children).map((c) => c.textContent)).toEqual([
       'a: 1',
       'nested: {…}',
-      '[[Prototype]]: {…}'
+      '[[Prototype]]: Object'
     ]);
     click(head);
     expect(body.hidden).toBe(true);

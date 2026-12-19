@@ -227,9 +227,10 @@ function collectionPreview(value: AnyObject, kind: Kind, depth: number): Node {
     return frag;
   }
 
-  // Plain objects and class instances.
+  // Plain objects and class instances. Prototype objects read as their
+  // constructor's name (Object.prototype reads as "Object").
   if (depth > 0) {
-    frag.appendChild(span('v-type', name === 'Object' ? '{…}' : name));
+    frag.appendChild(span('v-type', name === 'Object' && !isPrototypeObject(value) ? '{…}' : name));
     return frag;
   }
   if (name !== 'Object') frag.appendChild(span('v-type', name + ' '));
@@ -244,6 +245,10 @@ function collectionPreview(value: AnyObject, kind: Kind, depth: number): Node {
   if (keys.length > PREVIEW_PROPS) text(', …');
   text('}');
   return frag;
+}
+
+function isPrototypeObject(value: object): boolean {
+  return safe(() => typeof Object.getOwnPropertyDescriptor(value, 'constructor')?.value === 'function', false);
 }
 
 export function isExpandable(value: unknown): boolean {
