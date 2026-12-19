@@ -28,10 +28,10 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 ## Features
 
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
-- **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
-- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads.
+- **Elements**: a DOM tree, tap-to-pick, editable CSS rules with inherited styles, computed styles with where each value comes from, the box model, editable attributes, and HTML editing.
+- **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads, on a timeline you can scrub, with Preserve log.
 - **Storage**: view, edit, add, and delete local storage, session storage, cookies, IndexedDB records, and files in the origin private file system.
-- **Workers**: the workers the page creates, with their messages and errors, optional forwarding of their console output, and the origin's service workers.
+- **Workers**: the workers the page creates, whether each is busy, their console output, messages, errors and source, and the origin's service workers.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
