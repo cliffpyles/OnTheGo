@@ -29,6 +29,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Elements**: a DOM tree, tap-to-pick, matched CSS rules, computed styles, the box model, and editable attributes.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
 - **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
+- **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
 - **Isolated**: the panel renders in a Shadow DOM, so page CSS doesn't affect it and its CSS doesn't affect the page.
@@ -205,6 +206,19 @@ Lists and edits the page's **Local** storage, **Session** storage, and **Cookies
 
 OnTheGo keeps its own settings in local storage under keys that start with `onthego:`. They're left out of the list and kept when you clear; the summary says how many are hidden.
 
+### Info
+
+Facts that are hard to get on a phone without DevTools, in sections:
+
+- **Page**: URL, title, referrer, doctype and rendering mode, character set, language, the viewport `<meta>` tag, secure context, service worker, and whether the page is in a frame.
+- **Viewport and screen**: window, layout and visual viewport (with zoom), scroll position, screen, device pixel ratio, orientation, safe-area insets, and color depth.
+- **Browser and device**: user agent, client-hint brands and platform, languages, time zone, CPU cores, memory, touch points, online state, connection type, and whether the page runs as an installed app.
+- **Preferences**: what the media queries report for color scheme, reduced motion, contrast, forced colors, pointer, hover, color gamut, dynamic range, and display mode.
+- **Performance**: navigation type, time to first byte, DOM content loaded, load, first paint, first contentful paint, resource count, and JS heap.
+- **Storage quota** and **OnTheGo**: space used and available, and OnTheGo's version, tools, file location, and parameters.
+
+**Copy all** copies everything as plain text. If the browser refuses, the text appears in a box to copy by hand. Values update on resize and rotation, and every two seconds while the tab is open.
+
 ## Writing a tool
 
 A tool is a single classic script that registers itself with `OnTheGo.register`:
@@ -267,6 +281,7 @@ OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on
 - **Console:** `let` and `const` typed at the prompt don't carry over to the next entry, because each entry is evaluated separately; use `var` or assign to `window`. If the browser's own DevTools are attached, they show OnTheGo's file as the source of console calls. The most recent 1000 records are kept.
 - **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read. Selecting an element sets the global `window.$0`.
 - **Storage:** IndexedDB and the Cache API aren't shown. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
+- **Info:** rows a browser doesn't support are left out. Client hints, memory, connection type, and the JS heap are only reported by Chromium-based browsers. Safe-area insets are zero unless the page's viewport tag has `viewport-fit=cover`.
 - **Network:** only `fetch` and `XMLHttpRequest` are captured, not images, scripts, stylesheets, WebSockets, `sendBeacon`, or requests made by service workers. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 300 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
 
 ## Contributing

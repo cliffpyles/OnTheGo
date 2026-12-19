@@ -15,5 +15,6 @@ export const entries: Entry[] = [
   { input: 'src/tools/console/index.ts', output: 'tools/console.js' },
   { input: 'src/tools/elements/index.ts', output: 'tools/elements.js' },
   { input: 'src/tools/network/index.ts', output: 'tools/network.js' },
-  { input: 'src/tools/storage/index.ts', output: 'tools/storage.js' }
+  { input: 'src/tools/storage/index.ts', output: 'tools/storage.js' },
+  { input: 'src/tools/info/index.ts', output: 'tools/info.js' }
 ];

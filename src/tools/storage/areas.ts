@@ -115,7 +115,6 @@ export function parseCookies(text: string): StorageItem[] {
 
 /** Why a cookie name or value cannot be written, or null when it can. */
 export function cookieProblem(key: string, value: string): string | null {
-  // eslint-disable-next-line no-control-regex
   const control = /[\u0000-\u001f\u007f]/;
   if (!key) return 'A cookie needs a name.';
   if (/[\s=;,"]/.test(key) || control.test(key)) return 'Cookie names can’t contain spaces, "=", ";", "," or quotes.';

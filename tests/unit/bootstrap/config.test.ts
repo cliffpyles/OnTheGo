@@ -108,7 +108,7 @@ describe('parseTools', () => {
     const shipped = entries.map((e) => /^tools\/(.+)\.js$/.exec(e.output)?.[1]).filter(Boolean);
     expect(ALL_TOOLS).toEqual(shipped);
     expect(parseTools('')).toEqual({ ids: ALL_TOOLS, invalid: [] });
-    expect(parseTools(' , ,')).toEqual({ ids: ['console', 'elements', 'network', 'storage'], invalid: [] });
+    expect(parseTools(' , ,')).toEqual({ ids: ['console', 'elements', 'network', 'storage', 'info'], invalid: [] });
   });
 });
 
