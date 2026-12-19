@@ -2,6 +2,7 @@ import { h, span } from '../../shared/dom.ts';
 import type { BodyPreview, MountedContext, NetworkEntry, NetworkLog, ResourceTiming, Unsubscribe } from '../../types.ts';
 import { parseJson } from '../../shared/json.ts';
 import { categoryOf, durationOf, formatBytes, formatDuration, isCached, isFailed, splitUrl, statusLabel, typeLabel } from './format.ts';
+import { editForm, replayProblem, requestOf, sendRequest, type ReplayRequest } from './replay.ts';
 import { CSS } from './styles.ts';
 
 export const MAX_ROWS = 500;
@@ -45,8 +46,19 @@ const PHASE_NAMES = {
 
 const PLAIN_INPUT = { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false' };
 
+export interface NetworkViewOptions {
+  /** The fetch used to replay requests; by default the page's (so replays are logged). */
+  fetch?: () => typeof fetch;
+}
+
 /** Builds the network UI into container and renders requests as they are logged. */
-export function createNetworkView(container: HTMLElement, ctx: MountedContext, log: NetworkLog | null): NetworkView {
+export function createNetworkView(
+  container: HTMLElement,
+  ctx: MountedContext,
+  log: NetworkLog | null,
+  options: NetworkViewOptions = {}
+): NetworkView {
+  const getFetch = options.fetch ?? (() => window.fetch.bind(window));
   const { ui } = ctx;
   ui.addStyle(CSS, 'tool:network');
   const root = h('div', { class: 'net' });
@@ -64,6 +76,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
   let text = '';
   let clearedThrough = 0;
   let openId: number | null = null;
+  let editing = false;
   const rows = new Map<number, HTMLElement>();
   const entries = new Map<number, NetworkEntry>();
   const rawBodies = new Set<string>();
@@ -164,7 +177,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
     }
     empty.remove();
     updateSummary();
-    if (openId === entry.id) renderDetail(entry);
+    if (openId === entry.id && !editing) renderDetail(entry);
   }
 
   function applyFilters(): void {
@@ -255,6 +268,42 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
     ]);
   }
 
+  function replay(request: ReplayRequest): void {
+    const all = requests.entries();
+    const lastId = all.length ? (all[all.length - 1] as NetworkEntry).id : 0;
+    void sendRequest(getFetch(), request);
+    editing = false;
+    const sent = requests.entries().find((e) => e.id > lastId && entries.has(e.id));
+    if (sent) open(sent.id);
+    else if (openId !== null) renderDetail(entries.get(openId) as NetworkEntry);
+  }
+
+  function replayActions(entry: NetworkEntry): HTMLElement {
+    const problem = replayProblem(entry);
+    const again = h('button', { class: 'net-btn net-primary net-replay', type: 'button', onclick: () => replay(requestOf(entry)) }, 'Replay') as HTMLButtonElement;
+    again.disabled = !!problem;
+    const edit = h('button', {
+      class: 'net-btn net-edit-btn', type: 'button',
+      onclick: () => {
+        editing = true;
+        detail.textContent = '';
+        detail.appendChild(h('div', { class: 'net-detail-head' }, [
+          h('span', { class: 'net-detail-title' }, 'Edit and resend')
+        ]));
+        detail.appendChild(editForm({
+          request: requestOf(entry),
+          onSend: replay,
+          onCancel: () => {
+            editing = false;
+            renderDetail(entries.get(openId as number) ?? entry);
+          }
+        }));
+        detail.scrollTop = 0;
+      }
+    }, 'Edit and resend');
+    return h('div', { class: 'net-actions' }, [again, edit, problem ? h('div', { class: 'net-note net-replay-note' }, problem) : null]);
+  }
+
   function renderDetail(entry: NetworkEntry): void {
     const scroll = detail.scrollTop;
     detail.textContent = '';
@@ -263,6 +312,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
       back,
       h('span', { class: 'net-detail-title' }, entry.method + ' ' + splitUrl(entry.url).name)
     ]));
+    if (entry.kind === 'fetch' || entry.kind === 'xhr') detail.appendChild(replayActions(entry));
 
     const status = entry.status !== undefined
       ? `${entry.status}${entry.statusText ? ' ' + entry.statusText : ''}`
@@ -321,6 +371,7 @@ export function createNetworkView(container: HTMLElement, ctx: MountedContext, l
 
   function showList(): void {
     openId = null;
+    editing = false;
     detail.hidden = true;
     detail.textContent = '';
     listView.hidden = false;

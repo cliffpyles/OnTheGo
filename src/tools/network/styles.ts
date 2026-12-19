@@ -52,6 +52,18 @@ export const CSS = `
     display: flex; justify-content: space-between; align-items: center;
     padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted);
   }
+  .net-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; align-items: center; }
+  .net-actions .net-note { flex-basis: 100%; padding: 0; }
+  .net-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .net-btn:disabled { opacity: .45; cursor: default; }
+  .net-edit { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+  .net-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .net-input {
+    width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--bg2);
+    color: var(--fg); padding: 6px 8px; font: 16px/1.35 var(--mono);
+  }
+  .net-textarea { resize: vertical; }
+  .net-edit .net-actions, .net-edit .net-note { padding: 0; }
   .net-section-title .net-btn { height: 26px; padding: 0 10px; text-transform: none; letter-spacing: 0; font-weight: 400; }
   .net-kv {
     display: flex; gap: 8px; padding: 3px 10px; font-family: var(--mono); font-size: 12px; word-break: break-all; align-items: baseline;

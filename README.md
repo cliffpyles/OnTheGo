@@ -196,6 +196,7 @@ Lists requests made with `fetch` and `XMLHttpRequest`, and every file the page l
 - Each row shows status, method, name, time, size, and type, in the order the requests started. Failed requests (network errors, aborts, and HTTP 4xx and 5xx) are highlighted, and files served from the browser cache say so.
 - Filter by type (**Fetch/XHR**, **Doc**, **JS**, **CSS**, **Img**, **Font**, **Media**, **Other**), show only **Failed** requests, or filter by URL.
 - Tap a request to see its URL, status, timing, request and response headers, and bodies. JSON bodies are shown as an expandable tree, with a **Raw** view.
+- **Replay** sends a request again with the same method, headers, and body, and **Edit and resend** lets you change any of them first. Replays go through the page's `fetch`, so they show up in the list like any other request.
 - Tap a file the page loaded to see how long each phase took (DNS, connecting, TLS, waiting, downloading), the protocol, and its transferred and decoded size. The browser doesn't let scripts read the headers or bodies of these loads.
 
 Requests are captured only when `network` is one of the tools you choose. That keeps `fetch` and `XMLHttpRequest` untouched on pages that don't use the tool. The page always gets its own original response; OnTheGo reads bodies from a copy.

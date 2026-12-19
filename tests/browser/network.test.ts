@@ -15,7 +15,7 @@ interface Harness extends UiHarness {
 
 const views: NetworkView[] = [];
 
-function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRecorder) => void } = {}): Harness {
+function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRecorder) => void; fetch?: () => typeof fetch } = {}): Harness {
   const log = options.log === undefined ? createNetworkLog() : options.log;
   if (log) options.before?.(log);
   const harness = setupUi();
@@ -23,7 +23,7 @@ function setup(options: { log?: NetworkRecorder | null; before?: (log: NetworkRe
   harness.otg.register({
     id: 'network',
     mount: (container, ctx) => {
-      view = createNetworkView(container, ctx, log);
+      view = createNetworkView(container, ctx, log, { fetch: options.fetch });
       views.push(view);
     }
   });
@@ -364,5 +364,93 @@ describe('resources the page loads', () => {
     expect(text).toContain('TransferredFrom the cache');
     expect(text).toContain('Body10 B');
     expect(text).not.toContain('Protocol');
+  });
+});
+
+describe('replaying requests', () => {
+  /** A fetch that logs like the page's wrapped one, and records what it was asked to send. */
+  function loggingFetch(get: () => NetworkRecorder, sent: Array<[string, RequestInit]>) {
+    return () => ((url: string, init: RequestInit) => {
+      sent.push([url, init]);
+      get().start({
+        kind: 'fetch', method: String(init.method), url, time: 0, start: 5000,
+        requestHeaders: init.headers as Array<[string, string]>, requestBody: null
+      });
+      return Promise.resolve(new Response(''));
+    }) as unknown as typeof fetch;
+  }
+
+  it('sends a request again and opens the new one', () => {
+    const sent: Array<[string, RequestInit]> = [];
+    let log!: NetworkRecorder;
+    const h = setup({ fetch: loggingFetch(() => log, sent) });
+    log = h.log;
+    const first = h.request({ method: 'POST', requestHeaders: [['x-id', '7']], requestBody: { text: '{"a":1}', size: 7, truncated: false } });
+    h.log.update(first, done());
+    h.view.open(first.id);
+    h.$('.net-replay').click();
+    expect(sent).toEqual([['https://api.example/v1/items', { method: 'POST', headers: [['x-id', '7']], body: '{"a":1}' }]]);
+    expect(h.log.entries()).toHaveLength(2);
+    expect(h.$('.net-detail').textContent).toContain('URLhttps://api.example/v1/items');
+    expect(h.$('.net-detail').textContent).toContain('StatusPending');
+  });
+
+  it('explains why a request can’t be replayed as it was', () => {
+    const h = setup();
+    h.view.open(h.request({ method: 'POST', requestBody: { text: null, size: 3, truncated: false, note: 'Blob' } }).id);
+    expect(h.$<HTMLButtonElement>('.net-replay').disabled).toBe(true);
+    expect(h.$('.net-replay-note').textContent).toContain('The request body (Blob) can’t be sent again');
+  });
+
+  it('has no replay buttons for files the page loaded', () => {
+    const h = setup();
+    h.view.open(h.request({ kind: 'resource', state: 'done', timing: timing('img') }).id);
+    expect(h.$$('.net-replay')).toEqual([]);
+  });
+
+  it('edits a request before sending it, and cancels back to the details', () => {
+    const sent: Array<[string, RequestInit]> = [];
+    let log!: NetworkRecorder;
+    const h = setup({ fetch: loggingFetch(() => log, sent) });
+    log = h.log;
+    const first = h.request();
+    h.view.open(first.id);
+    h.$('.net-edit-btn').click();
+    expect(h.$('.net-detail-title').textContent).toBe('Edit and resend');
+    // Updates to the request don't throw away the form.
+    h.log.update(first, done());
+    expect(h.$$('.net-edit')).toHaveLength(1);
+    h.$('.net-cancel').click();
+    expect(h.$('.net-detail').textContent).toContain('Status200 OK');
+
+    h.$('.net-edit-btn').click();
+    h.$<HTMLInputElement>('input[aria-label="Method"]').value = 'PUT';
+    h.$<HTMLTextAreaElement>('textarea[aria-label="Headers"]').value = 'x-a: 1';
+    h.$<HTMLTextAreaElement>('textarea[aria-label="Body"]').value = 'new';
+    h.$('.net-send').click();
+    expect(sent).toEqual([['https://api.example/v1/items', { method: 'PUT', headers: [['x-a', '1']], body: 'new' }]]);
+    expect(h.$('.net-detail-title').textContent).toBe('PUT items');
+  });
+
+  it('stays on the request when the replay wasn’t logged', () => {
+    const h = setup({ fetch: () => (() => Promise.resolve(new Response(''))) as unknown as typeof fetch });
+    const first = h.request();
+    h.view.open(first.id);
+    h.$('.net-replay').click();
+    expect(h.$('.net-detail-title').textContent).toBe('GET items');
+  });
+
+  it('uses the page’s fetch by default', () => {
+    const real = window.fetch;
+    const fake = vi.fn(() => Promise.resolve(new Response('')));
+    window.fetch = fake as unknown as typeof fetch;
+    try {
+      const h = setup();
+      h.view.open(h.request().id);
+      h.$('.net-replay').click();
+      expect(fake).toHaveBeenCalledWith('https://api.example/v1/items', { method: 'GET', headers: [] });
+    } finally {
+      window.fetch = real;
+    }
   });
 });
