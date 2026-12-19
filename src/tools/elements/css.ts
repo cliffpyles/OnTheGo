@@ -255,13 +255,14 @@ export function matchedRules(el: Element, win: CssWindow = window as CssWindow):
 
 /**
  * Marks declarations that lose the cascade to another one. Blocks are in
- * priority order (inline style first). Approximate: shorthands and longhands
+ * priority order (inline style first); within a block, later declarations win. Approximate: shorthands and longhands
  * are not reconciled.
  */
 export function markOverridden(blocks: Array<{ decls: Declaration[] }>): void {
   const winners = new Map<string, Declaration>();
   for (const block of blocks) {
-    for (const decl of block.decls) {
+    // Within one block the later declaration wins, so visit it first.
+    for (const decl of block.decls.slice().reverse()) {
       const current = winners.get(decl.prop);
       if (!current || (decl.important && !current.important)) winners.set(decl.prop, decl);
     }

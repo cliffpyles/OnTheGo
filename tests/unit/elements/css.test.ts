@@ -137,6 +137,12 @@ describe('markOverridden', () => {
     expect(rule.map((x) => x.overridden)).toEqual([true, false]);
   });
 
+  it('lets the later of two declarations in one block win, unless the earlier is !important', () => {
+    const inline = [d('color'), d('color'), d('margin', true), d('margin')];
+    markOverridden([{ decls: inline }]);
+    expect(inline.map((x) => x.overridden)).toEqual([true, false, false, true]);
+  });
+
   it('lets !important beat a higher-priority normal declaration', () => {
     const inline = [d('color')];
     const rule = [d('color', true)];
