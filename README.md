@@ -126,7 +126,7 @@ python3 -m http.server 8000
 - `let` and `const` declarations typed at the prompt don't persist between runs. Use `var` or assign to `window`. This happens because the prompt evaluates each entry separately.
 - Wrapping `console` makes the browser's own DevTools, if attached, show OnTheGo's file as the source of console calls.
 - Records are kept in a buffer of the most recent 1000.
-- Elements tools can't pick elements inside cross-origin iframes or closed shadow roots.
+- The elements tool can't pick elements inside cross-origin iframes or closed shadow roots.
 - Selecting an element sets the global `window.$0`.
 
 ## Events tools use
