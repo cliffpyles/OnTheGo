@@ -122,6 +122,13 @@ export const CSS = `
   .el-attr-add { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
   .el-attr-add .el-input { flex: 1; min-width: 0; }
   .el-error { padding: 4px 10px; color: var(--err-fg); font-size: 12px; }
+  .el-actions { display: flex; gap: 6px; padding: 8px 10px; flex-wrap: wrap; }
+  .el-deleted {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 10px 8px; padding: 6px 6px 6px 10px;
+    border-radius: 8px; background: var(--bg2); font-size: 12px; font-family: var(--mono); word-break: break-all;
+  }
+  .el-html { min-height: 160px; font-size: 13px; line-height: 1.4; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+  @media (pointer: coarse) { .el-html { font-size: 16px; } }
 
   /* Page overlay (lives in the wrapper's layer) */
   .el-ov { position: fixed; display: none; box-sizing: border-box; border-style: solid; }

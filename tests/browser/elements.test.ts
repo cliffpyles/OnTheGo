@@ -262,6 +262,67 @@ describe('detail views', () => {
     expect(h.$$('.el-rule-error')).toEqual([]);
   });
 
+  it('hides and shows the selected element', () => {
+    const h = setup('<p id="hid">x</p>');
+    const el = document.getElementById('hid') as HTMLElement;
+    h.view.select(el);
+    h.tab('html');
+    h.$('.el-hide').click();
+    expect(getComputedStyle(el).visibility).toBe('hidden');
+    expect([h.$('.el-hide').textContent, h.$('.el-hide').getAttribute('aria-pressed')]).toEqual(['Show', 'true']);
+    h.$('.el-hide').click();
+    expect(getComputedStyle(el).visibility).toBe('visible');
+    expect(h.$('.el-hide').textContent).toBe('Hide');
+  });
+
+  it('deletes the selected element, selects its parent, and undoes the deletion', () => {
+    const h = setup('<div id="box"><p id="del">x</p><p>y</p></div>');
+    const el = document.getElementById('del') as HTMLElement;
+    h.view.select(el);
+    h.tab('html');
+    h.$('.el-delete').click();
+    expect(el.isConnected).toBe(false);
+    expect(h.view.selected?.id).toBe('box');
+    expect(h.$('.el-deleted').textContent).toBe('Deleted p#delUndo');
+    h.$('.el-undo').click();
+    expect(el.isConnected).toBe(true);
+    expect(h.view.selected).toBe(el);
+    expect(h.$$('.el-deleted')).toEqual([]);
+    expect(document.getElementById('box')?.firstElementChild).toBe(el);
+  });
+
+  it('edits an element’s HTML and selects the replacement', () => {
+    const h = setup('<div id="host"><p id="old" class="c">x</p></div>');
+    h.view.select(document.getElementById('old'));
+    h.tab('html');
+    const textarea = h.$<HTMLTextAreaElement>('.el-html');
+    const apply = h.$<HTMLButtonElement>('.el-apply');
+    const revert = h.$<HTMLButtonElement>('.el-revert');
+    expect([textarea.value, apply.disabled, revert.disabled]).toEqual(['<p id="old" class="c">x</p>', true, true]);
+    textarea.value = '<p>changed</p>';
+    textarea.dispatchEvent(new Event('input'));
+    expect([apply.disabled, revert.disabled]).toEqual([false, false]);
+    revert.click();
+    expect([textarea.value, apply.disabled]).toEqual(['<p id="old" class="c">x</p>', true]);
+    textarea.value = '<section id="new">new</section>';
+    textarea.dispatchEvent(new Event('input'));
+    apply.click();
+    expect(document.getElementById('host')?.innerHTML).toBe('<section id="new">new</section>');
+    expect(h.view.selected?.id).toBe('new');
+    expect(h.$<HTMLTextAreaElement>('.el-html').value).toBe('<section id="new">new</section>');
+  });
+
+  it('edits the contents of <body>, and explains that <html> can’t be edited', () => {
+    const h = setup('<p>x</p>');
+    h.view.select(document.body);
+    h.tab('html');
+    expect(h.$('.el-section-title').textContent).toBe('Contents (body)');
+    expect(h.$<HTMLButtonElement>('.el-delete').disabled).toBe(true);
+    expect(h.$('.el-html').getAttribute('aria-label')).toBe('Inner HTML');
+    h.view.select(document.documentElement);
+    expect(h.body.textContent).toContain('can’t be edited as HTML');
+  });
+
   it('shows rule conditions and notes when no rules match', () => {
     const h = setup('<style>@media (min-width: 1px) { #c { top: 1px } }</style><p id="c"></p><b id="none"></b>');
     h.view.select(document.getElementById('c'));

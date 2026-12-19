@@ -28,7 +28,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 ## Features
 
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
-- **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, and editable attributes.
+- **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies.
 - **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
@@ -187,6 +187,7 @@ Inspect and edit the page's DOM.
 - **Computed** shows common properties first; filter or tap **Show all** for the rest.
 - **Box** shows margin, border, padding, and content sizes, plus layout facts.
 - **Attributes** lets you edit, add, and remove attributes, and edit text when the element only contains text.
+- **HTML** hides the element (with `visibility: hidden`, so the layout keeps its space), deletes it with an Undo, and edits its markup. `<head>` and `<body>` edit their contents. Scripts in edited markup don't run, and event listeners on replaced elements are lost.
 
 ### Network
 

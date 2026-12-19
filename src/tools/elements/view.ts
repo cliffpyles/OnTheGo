@@ -5,6 +5,7 @@ import { createOverlay } from './overlay.ts';
 import { createPicker } from './pick.ts';
 import { CSS, ICON_PICK } from './styles.ts';
 import { createTree } from './tree.ts';
+import { renderHtml, type HtmlState } from './html.ts';
 import { renderAttributes, renderBox, renderComputed, renderStyles, type ComputedState, type StylesState } from './views.ts';
 
 export const VIEWS = [
@@ -12,7 +13,8 @@ export const VIEWS = [
   { id: 'styles', label: 'Styles' },
   { id: 'computed', label: 'Computed' },
   { id: 'box', label: 'Box' },
-  { id: 'attrs', label: 'Attributes' }
+  { id: 'attrs', label: 'Attributes' },
+  { id: 'html', label: 'HTML' }
 ] as const;
 export type ViewId = (typeof VIEWS)[number]['id'];
 
@@ -57,6 +59,7 @@ export function createElementsView(
   let refreshTimer = 0;
   const computed: ComputedState = { filter: '', showAll: false };
   const styles: StylesState = { notice: null };
+  const html: HtmlState = { deleted: null };
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -154,6 +157,7 @@ export function createElementsView(
       if (view === 'styles') renderStyles(body, el, win, rerenderKeepingScroll, styles);
       else if (view === 'computed') renderComputed(body, el, computed, win);
       else if (view === 'box') renderBox(body, el, win);
+      else if (view === 'html') renderHtml(body, el, { state: html, isOwn, select, rerender: rerenderKeepingScroll });
       else renderAttributes(body, el, renderView);
     }
     detailsDirty = false;
