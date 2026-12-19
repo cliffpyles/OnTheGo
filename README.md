@@ -40,7 +40,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 Add this tag before your page's own scripts:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.5.0/dist/bootstrap.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.6.0/dist/bootstrap.js"></script>
 ```
 
 Then open the page with `otg.tools` in its URL, and tap the floating button:
@@ -53,26 +53,26 @@ Without `otg.tools` in the URL, OnTheGo does nothing, so the tag can stay in the
 
 ## Installation
 
-Each release is a git tag (`v0.5.0` and so on) whose `dist/` folder holds the built files. The `main` branch holds only source code, so always point at a tag. See [all releases](https://github.com/cliffpyles/OnTheGo/tags).
+Each release is a git tag (`v0.6.0` and so on) whose `dist/` folder holds the built files. The `main` branch holds only source code, so always point at a tag. See [all releases](https://github.com/cliffpyles/OnTheGo/tags).
 
 ### Option 1: from a CDN
 
 [jsDelivr](https://www.jsdelivr.com/) serves files straight from this repository's tags, so there's nothing to download or host:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.5.0/dist/bootstrap.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.6.0/dist/bootstrap.js"></script>
 ```
 
-Replace `v0.5.0` with the release you want. Pin an exact version, so a pen keeps working the same way until you choose to upgrade.
+Replace `v0.6.0` with the release you want. Pin an exact version, so a pen keeps working the same way until you choose to upgrade.
 
 ### Option 2: self-hosted
 
 Download the built files from a release and serve them from your own site.
 
-1. Download the release archive, for example [v0.5.0.zip](https://github.com/cliffpyles/OnTheGo/archive/refs/tags/v0.5.0.zip), or clone the tag:
+1. Download the release archive, for example [v0.6.0.zip](https://github.com/cliffpyles/OnTheGo/archive/refs/tags/v0.6.0.zip), or clone the tag:
 
    ```bash
-   git clone --depth 1 --branch v0.5.0 https://github.com/cliffpyles/OnTheGo.git
+   git clone --depth 1 --branch v0.6.0 https://github.com/cliffpyles/OnTheGo.git
    ```
 
 2. Copy the `dist/` folder to your server, keeping its layout (`bootstrap.js`, `wrapper.js`, and `tools/`).
@@ -97,7 +97,7 @@ In the 2.0 editor, a pen is a set of files, and `index.html` is a complete HTML 
 
    ```html
    <head>
-     <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.5.0/dist/bootstrap.js"></script>
+     <script src="https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.6.0/dist/bootstrap.js"></script>
      <!-- everything that was already in the head stays below -->
    </head>
    ```
@@ -109,7 +109,7 @@ If the pen uses the **Classic Block** (an `index.pen.html` file holding only the
 ```json
 {
   "scripts": [
-    "https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.5.0/dist/bootstrap.js"
+    "https://cdn.jsdelivr.net/gh/cliffpyles/OnTheGo@v0.6.0/dist/bootstrap.js"
   ]
 }
 ```
