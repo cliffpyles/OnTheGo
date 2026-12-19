@@ -294,8 +294,10 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 Every push to `main` that passes CI is released automatically, with a version that follows [semantic versioning](https://semver.org):
 
 1. The version comes from the commits since the previous release: a breaking change (`!` or a `BREAKING CHANGE:` footer) bumps major, a `feat` bumps minor, and anything else bumps patch. Before 1.0.0, a breaking change bumps minor instead.
-2. CI builds `dist/`, commits it on top of the tested commit, and tags that commit `vX.Y.Z`.
-3. Only the tag is pushed, so `main` never contains `dist/`.
+2. CI writes the new version into this README's links and into `package.json`, commits that to `main` as `chore(release): X.Y.Z`, and pushes it. The tagged code therefore has the README for its own version. If `main` has moved on in the meantime, the run stops without a tag, and the run for the newer commits makes the release.
+3. CI builds `dist/`, commits it on top of the release commit, tags that commit `vX.Y.Z`, and pushes the tag. The `dist/` commit is reachable only from the tag, so `main` never contains `dist/`.
+
+Release commits don't count toward the next version. If a run fails after pushing the release commit, rerunning it reuses that commit and finishes the tag.
 
 `node scripts/release.ts --dry-run` shows what the next release would be without changing anything.
 

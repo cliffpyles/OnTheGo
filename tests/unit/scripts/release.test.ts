@@ -3,7 +3,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatReport, lintRange } from '../../../scripts/lib/commitlint.ts';
 import { createGit, readCommits } from '../../../scripts/lib/git.ts';
-import { describePlan, listReleaseTags, performRelease, planRelease, type Plan } from '../../../scripts/lib/release.ts';
+import {
+  describePlan,
+  distCommitMessage,
+  listReleaseTags,
+  performRelease,
+  planRelease,
+  releaseCommitMessage,
+  releaseCommitVersion,
+  type Plan,
+  type ReleaseResult
+} from '../../../scripts/lib/release.ts';
 import { removeTempRepos, tempRepo, type Repo } from '../../helpers/git-repo.ts';
 
 afterEach(() => {
@@ -14,23 +24,31 @@ type Release = Extract<Plan, { release: true }>;
 
 function project(): Repo {
   const repo = tempRepo();
-  repo.commit('chore: initial commit', { 'package.json': '{\n  "name": "x",\n  "version": "0.0.0-development"\n}\n', '.gitignore': 'dist/\n' });
+  repo.commit('chore: initial commit', {
+    'package.json': '{\n  "name": "x",\n  "version": "0.0.0-development"\n}\n',
+    'README.md': 'Use v0.0.0.\n',
+    '.gitignore': 'dist/\n'
+  });
   return repo;
 }
 
 /** Release steps that write a fake build, recording what ran. */
-function steps(repo: Repo, options: { push?: boolean; remote?: string; failBuild?: boolean } = {}) {
+function steps(repo: Repo, options: { push?: boolean; remote?: string; branch?: string; failBuild?: boolean } = {}) {
   const ran: string[] = [];
   return {
     ran,
     push: options.push ?? false,
     remote: options.remote,
-    writeVersion(version: string) {
-      ran.push('version ' + version);
+    branch: options.branch,
+    prepare(version: string) {
+      ran.push('prepare ' + version);
       const file = join(repo.dir, 'package.json');
       const pkg = JSON.parse(readFileSync(file, 'utf8')) as { version: string };
       pkg.version = version;
       writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+      writeFileSync(join(repo.dir, 'README.md'), `Use v${version}.\n`);
+      // An untracked file must not end up in the release commit.
+      writeFileSync(join(repo.dir, 'stray.txt'), 'stray');
     },
     build() {
       ran.push('build');
@@ -41,12 +59,23 @@ function steps(repo: Repo, options: { push?: boolean; remote?: string; failBuild
   };
 }
 
-function release(repo: Repo, options?: Parameters<typeof steps>[1]): Release {
+function release(repo: Repo, options?: Parameters<typeof steps>[1]): Release & { result: ReleaseResult } {
   const plan = planRelease(repo.git);
   if (!plan.release) throw new Error('expected a release: ' + plan.reason);
-  performRelease(repo.git, plan, steps(repo, options));
-  return plan;
+  const result = performRelease(repo.git, plan, steps(repo, options));
+  return { ...plan, result };
 }
+
+/** A project whose main is pushed to a bare remote, as in CI. */
+function published(): { repo: Repo; remote: Repo } {
+  const remote = tempRepo({ bare: true });
+  const repo = project();
+  repo.git(['remote', 'add', 'origin', remote.dir]);
+  repo.git(['push', '--quiet', 'origin', 'main']);
+  return { repo, remote };
+}
+
+const readJson = (text: string) => JSON.parse(text) as { version: string };
 
 describe('createGit', () => {
   it('returns trimmed output, and throws with git’s message on failure', () => {
@@ -162,42 +191,178 @@ describe('planRelease', () => {
   });
 });
 
+describe('release commit messages', () => {
+  it('recognises only chore(release) headers with a version', () => {
+    expect(releaseCommitMessage('1.2.3')).toBe('chore(release): 1.2.3');
+    expect(distCommitMessage('1.2.3')).toBe('build(release): add dist for 1.2.3');
+    expect(releaseCommitVersion('chore(release): 1.2.3\n\nbody')).toBe('1.2.3');
+    expect(releaseCommitVersion('chore(release): next')).toBeNull();
+    expect(releaseCommitVersion('chore: 1.2.3')).toBeNull();
+    expect(releaseCommitVersion('')).toBeNull();
+  });
+});
+
+describe('planRelease with release commits', () => {
+  it('does not count release commits as changes', () => {
+    const { repo } = published();
+    release(repo, { push: true });
+    repo.git(['pull', '--quiet', '--ff-only', 'origin', 'main']);
+    expect(repo.git(['log', '-1', '--format=%s'])).toBe('chore(release): 0.1.0');
+    // HEAD is the release commit itself: already released.
+    expect(planRelease(repo.git)).toMatchObject({ release: false, reason: expect.stringContaining('already released as v0.1.0') });
+    repo.commit('chore(release): 9.9.9');
+    // An untagged release commit at HEAD is a release still to finish.
+    expect(planRelease(repo.git)).toMatchObject({ release: true, prepared: true, version: '9.9.9', commits: 0, bump: 'patch' });
+  });
+
+  it('reports no changes when only release commits follow the last release', () => {
+    const { repo } = published();
+    release(repo, { push: true });
+    repo.git(['pull', '--quiet', '--ff-only', 'origin', 'main']);
+    // A release commit for a version that already has a tag is not pending.
+    repo.commit('chore(release): 0.1.0');
+    const plan = planRelease(repo.git);
+    expect(plan).toMatchObject({ release: false, reason: 'there are no changes since v0.1.0' });
+    expect(describePlan(plan)).toBe('No release: there are no changes since v0.1.0.');
+  });
+
+  it('plans the rest of a release whose release commit is HEAD', () => {
+    const repo = project();
+    release(repo);
+    repo.commit('feat: a');
+    repo.commit('chore(release): 0.2.0');
+    const plan = planRelease(repo.git) as Release;
+    expect(plan).toMatchObject({ prepared: true, version: '0.2.0', commits: 1, bump: 'minor', previous: expect.objectContaining({ name: 'v0.1.0' }) });
+    expect(describePlan(plan)).toBe('Releasing v0.2.0 (minor bump from 1 commit since v0.1.0). Finishing a release whose tag was not created.');
+  });
+
+  it('records the tested commit as the source of each tag', () => {
+    const repo = project();
+    const { head } = release(repo);
+    const [tag] = listReleaseTags(repo.git);
+    expect(tag?.source).toBe(head);
+    expect(tag?.base).toBe(repo.git(['rev-parse', 'v0.1.0^{commit}^']));
+    expect(tag?.base).not.toBe(head);
+  });
+});
+
 describe('performRelease', () => {
-  it('commits dist and the version on top of HEAD, tags it, and leaves main untouched', () => {
+  it('commits the version on top of HEAD, then tags dist on top of that, crediting the tested commit’s author', () => {
     const repo = project();
     repo.git(['config', 'user.name', 'Someone Else']);
     repo.commit('feat: x');
-    const { head } = planRelease(repo.git) as Release;
     repo.git(['config', 'user.name', 'Test Author']);
     const s = steps(repo);
     const plan = planRelease(repo.git) as Release;
-    performRelease(repo.git, plan, s);
+    const result = performRelease(repo.git, plan, s);
 
-    expect(s.ran).toEqual(['version 0.1.0', 'build']);
-    expect(repo.git(['rev-parse', 'v0.1.0^{commit}^'])).toBe(head);
-    expect(repo.git(['log', '-1', '--format=%s|%an|%ae|%cn', 'v0.1.0^{commit}'])).toBe('chore(release): 0.1.0|Someone Else|author@example.test|Someone Else');
+    expect(s.ran).toEqual(['prepare 0.1.0', 'build']);
+    const releaseCommit = repo.git(['rev-parse', 'v0.1.0^{commit}^']);
+    expect(result).toEqual({ released: true, tag: 'v0.1.0', releaseCommit, distCommit: repo.git(['rev-parse', 'v0.1.0^{commit}']) });
+    expect(repo.git(['rev-parse', `${releaseCommit}^`])).toBe(plan.head);
+    expect(repo.git(['log', '-1', '--format=%s|%an|%ae|%cn', releaseCommit])).toBe('chore(release): 0.1.0|Someone Else|author@example.test|Someone Else');
+    expect(repo.git(['log', '-1', '--format=%s|%an|%cn', 'v0.1.0^{commit}'])).toBe('build(release): add dist for 0.1.0|Someone Else|Someone Else');
+    expect(repo.git(['diff-tree', '--no-commit-id', '--name-only', '-r', releaseCommit]).split('\n')).toEqual(['README.md', 'package.json']);
     expect(repo.git(['cat-file', '-t', 'v0.1.0'])).toBe('tag');
     expect(repo.git(['show', 'v0.1.0:dist/bootstrap.js'])).toBe('/* built */');
-    expect(JSON.parse(repo.git(['show', 'v0.1.0:package.json'])).version).toBe('0.1.0');
+    expect(readJson(repo.git(['show', 'v0.1.0:package.json'])).version).toBe('0.1.0');
+    expect(repo.git(['show', 'v0.1.0:README.md'])).toBe('Use v0.1.0.');
+    expect(repo.git(['ls-tree', '-r', '--name-only', releaseCommit])).not.toContain('dist/bootstrap.js');
 
-    // The checkout is back on main, which has neither dist nor the version.
+    // Without a push, the local checkout is back where it was.
     expect(repo.git(['symbolic-ref', '--short', 'HEAD'])).toBe('main');
-    expect(repo.git(['rev-parse', 'HEAD'])).toBe(head);
-    expect(repo.git(['ls-tree', '-r', '--name-only', 'HEAD'])).not.toContain('dist/bootstrap.js');
-    expect(JSON.parse(readFileSync(join(repo.dir, 'package.json'), 'utf8')).version).toBe('0.0.0-development');
+    expect(repo.git(['rev-parse', 'HEAD'])).toBe(plan.head);
+    expect(readJson(readFileSync(join(repo.dir, 'package.json'), 'utf8')).version).toBe('0.0.0-development');
   });
 
-  it('pushes only the tag', () => {
-    const remote = tempRepo({ bare: true });
-    const repo = project();
-    repo.git(['remote', 'add', 'origin', remote.dir]);
-    release(repo, { push: true });
+  it('pushes the release commit to main before pushing the tag', () => {
+    const { repo, remote } = published();
+    const { result } = release(repo, { push: true });
+    if (!result.released) throw new Error(result.reason);
+    expect(remote.git(['rev-parse', 'main'])).toBe(result.releaseCommit);
     expect(remote.git(['tag', '--list'])).toBe('v0.1.0');
-    expect(remote.git(['branch', '--list'])).toBe('');
-    repo.git(['remote', 'add', 'other', remote.dir]);
-    repo.commit('fix: x');
-    release(repo, { push: true, remote: 'other' });
+    expect(remote.git(['show', 'main:README.md'])).toBe('Use v0.1.0.');
+    expect(remote.git(['ls-tree', '-r', '--name-only', 'main'])).not.toContain('dist/bootstrap.js');
+
+    // The next release builds on the pushed release commit.
+    repo.git(['pull', '--quiet', '--ff-only', 'origin', 'main']);
+    repo.commit('fix: y');
+    const next = release(repo, { push: true });
+    expect(next).toMatchObject({ version: '0.1.1', commits: 1, previous: expect.objectContaining({ name: 'v0.1.0' }) });
     expect(remote.git(['tag', '--list']).split('\n')).toEqual(['v0.1.0', 'v0.1.1']);
+    expect(remote.git(['log', '--format=%s', 'main']).split('\n')).toEqual([
+      'chore(release): 0.1.1', 'fix: y', 'chore(release): 0.1.0', 'chore: initial commit'
+    ]);
+  });
+
+  it('uses the named remote and branch', () => {
+    const { repo, remote } = published();
+    repo.git(['remote', 'add', 'other', remote.dir]);
+    repo.git(['push', '--quiet', 'other', 'main:trunk']);
+    release(repo, { push: true, remote: 'other', branch: 'trunk' });
+    expect(remote.git(['log', '-1', '--format=%s', 'trunk'])).toBe('chore(release): 0.1.0');
+    expect(remote.git(['log', '-1', '--format=%s', 'main'])).toBe('chore: initial commit');
+  });
+
+  it('stops without a tag when main has moved on', () => {
+    const { repo, remote } = published();
+    const other = tempRepo();
+    other.git(['remote', 'add', 'origin', remote.dir]);
+    other.git(['pull', '--quiet', 'origin', 'main']);
+    other.commit('fix: newer');
+    other.git(['push', '--quiet', 'origin', 'HEAD:main']);
+
+    const s = steps(repo, { push: true });
+    const result = performRelease(repo.git, planRelease(repo.git) as Release, s);
+    expect(result).toEqual({ released: false, reason: 'main has moved on since this commit; the run for the newer commits releases them' });
+    expect(s.ran).toEqual(['prepare 0.1.0']);
+    expect(remote.git(['tag', '--list'])).toBe('');
+    expect(remote.git(['log', '-1', '--format=%s', 'main'])).toBe('fix: newer');
+    expect(repo.git(['symbolic-ref', '--short', 'HEAD'])).toBe('main');
+  });
+
+  it('finishes a release on a rerun when the build failed after main was pushed', () => {
+    const { repo, remote } = published();
+    const plan = planRelease(repo.git) as Release;
+    expect(() => performRelease(repo.git, plan, steps(repo, { push: true, failBuild: true }))).toThrow('build failed');
+    const releaseCommit = remote.git(['rev-parse', 'main']);
+    expect(remote.git(['log', '-1', '--format=%s', 'main'])).toBe('chore(release): 0.1.0');
+    expect(remote.git(['tag', '--list'])).toBe('');
+
+    // A rerun of the same workflow starts again from the tested commit.
+    const rerun = planRelease(repo.git) as Release;
+    expect(rerun).toMatchObject({ head: plan.head, version: '0.1.0', prepared: false });
+    const s = steps(repo, { push: true });
+    const result = performRelease(repo.git, rerun, s);
+    expect(s.ran).toEqual(['build']);
+    expect(result).toMatchObject({ released: true, tag: 'v0.1.0', releaseCommit });
+    expect(remote.git(['rev-parse', 'main'])).toBe(releaseCommit);
+    expect(remote.git(['rev-parse', 'v0.1.0^{commit}^'])).toBe(releaseCommit);
+    // And a third run sees the commit as released.
+    expect(planRelease(repo.git)).toMatchObject({ release: false, reason: expect.stringContaining('already released as v0.1.0') });
+  });
+
+  it('finishes a release when run on the release commit itself', () => {
+    const { repo, remote } = published();
+    expect(() => performRelease(repo.git, planRelease(repo.git) as Release, steps(repo, { push: true, failBuild: true }))).toThrow();
+    repo.git(['pull', '--quiet', '--ff-only', 'origin', 'main']);
+    const plan = planRelease(repo.git) as Release;
+    expect(plan).toMatchObject({ prepared: true, version: '0.1.0', previous: null });
+    const s = steps(repo, { push: true });
+    expect(performRelease(repo.git, plan, s)).toMatchObject({ released: true, releaseCommit: plan.head });
+    expect(s.ran).toEqual(['build']);
+    expect(remote.git(['rev-parse', 'v0.1.0^{commit}^'])).toBe(plan.head);
+  });
+
+  it('makes a new release commit when the remote branch cannot be fetched', () => {
+    const repo = project();
+    repo.git(['remote', 'add', 'origin', join(repo.dir, 'missing-remote')]);
+    const s = steps(repo, { push: true });
+    const result = performRelease(repo.git, planRelease(repo.git) as Release, s);
+    // The push fails too, so nothing is tagged.
+    expect(result).toMatchObject({ released: false });
+    expect(s.ran).toEqual(['prepare 0.1.0']);
+    expect(repo.git(['tag', '--list'])).toBe('');
   });
 
   it('refuses to run with uncommitted changes', () => {
@@ -214,7 +379,8 @@ describe('performRelease', () => {
     expect(() => performRelease(repo.git, plan, steps(repo, { failBuild: true }))).toThrow('build failed');
     expect(repo.git(['tag', '--list'])).toBe('');
     expect(repo.git(['symbolic-ref', '--short', 'HEAD'])).toBe('main');
-    expect(JSON.parse(readFileSync(join(repo.dir, 'package.json'), 'utf8')).version).toBe('0.0.0-development');
+    expect(repo.git(['rev-parse', 'HEAD'])).toBe(plan.head);
+    expect(readJson(readFileSync(join(repo.dir, 'package.json'), 'utf8')).version).toBe('0.0.0-development');
   });
 
   it('returns to a detached HEAD when it started on one', () => {
