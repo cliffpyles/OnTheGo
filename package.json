@@ -1,6 +1,6 @@
 {
   "name": "onthego",
-  "version": "0.0.0-development",
+  "version": "0.2.1",
   "private": true,
   "description": "Lightweight in-page developer tools for devices without browser DevTools.",
   "type": "module",
