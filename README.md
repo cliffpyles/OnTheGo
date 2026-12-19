@@ -34,7 +34,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Workers**: the workers the page creates, whether each is busy, their console output, messages, errors and source, and the origin's service workers.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
-- **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
+- **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard. While the sheet is open, the page gets room to scroll its end into view above it, as with DevTools docked at the bottom.
 - **Isolated**: the panel renders in a Shadow DOM, so page CSS doesn't affect it and its CSS doesn't affect the page.
 - **Small and dependency-free**: each tool is one plain script, loaded only when you ask for it.
 
@@ -181,7 +181,8 @@ Shows everything the page logs, including what happened before the panel loaded.
 
 Inspect and edit the page's DOM.
 
-- Tap **Pick**, then tap something on the page. You can drag your finger to move the highlight before lifting it, and the tap doesn't reach the page's own handlers.
+- Tap **Pick**, then tap something on the page above the panel. The panel stays open while you pick, and the tree follows the element under your finger. You can drag your finger to move the highlight before lifting it, and the tap doesn't reach the page's own handlers. Tap **Pick** again to stop.
+- The box-model highlight shows while you pick, for a moment after you select an element, and while a mouse is over a tree row. It doesn't stay over the selected element, so style edits show as they really look.
 - Browse the tree, including open shadow roots. The breadcrumb selects ancestors.
 - **Show** scrolls the page so the element sits above the panel. **$0** logs it to the console, and the selected element is always available as `$0` at the prompt.
 - **Styles** lists matching rules by specificity and source order and strikes through declarations that lose the cascade. Tap a declaration to edit it, uncheck its box to turn it off, or tap **+** on a rule to add one. The inline style is editable as text. Below the matching rules come rules for the element's `::before`, `::after` and other pseudo-elements, then an **Inherited from …** section for each ancestor that passes values down (inherited properties such as `color` and `font-size`, plus custom properties). Values that use `var()` show what they resolve to. Edits apply to the page's own stylesheets and last until it reloads; rules from cross-origin stylesheets can't be read, so they can't be edited.
@@ -320,6 +321,7 @@ OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on
 
 ## Known limitations
 
+- **Panel:** a script in the page can't shrink the browser's viewport, so OnTheGo adds bottom padding to the page's `<html>` element while the sheet is open. Things the page fixes to the bottom of the viewport (such as a sticky footer or cookie banner) still sit under the sheet. The padding doesn't help on pages whose `<html>` element has a fixed height and scrolls its content somewhere else, and layouts sized to the full viewport (`100vh`, `100dvh`) keep their full height.
 - **Console:** `let` and `const` typed at the prompt don't carry over to the next entry, because each entry is evaluated separately; use `var` or assign to `window`. If the browser's own DevTools are attached, they show OnTheGo's file as the source of console calls. The most recent 1000 records are kept.
 - **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties are only partly reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read, and the browser's own default styles can't be listed (Computed labels values that come from them). Selecting an element sets the global `window.$0`.
 - **Storage:** the Cache API isn't shown. IndexedDB values that JSON can't represent (dates, maps, binary data) can be viewed and deleted but not edited, and IndexedDB doesn't announce changes, so tap ↻ to see the page's. Files can only be written where the browser supports `createWritable` on the page. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
