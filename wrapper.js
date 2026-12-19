@@ -423,7 +423,21 @@
   function renderValue(key, value, dim, getterReceiver) {
     if (!isExpandable(value)) return lineFor(key, dim, preview(value, 1, true));
     const receiver = getterReceiver !== undefined ? getterReceiver : value;
-    return tree(key, preview(value, key == null ? 0 : 1, true), dim, () => entriesOf(value, receiver), receiver);
+    const node = tree(key, preview(value, key == null ? 0 : 1, true), dim, () => entriesOf(value, receiver), receiver);
+    if (getterReceiver === undefined) addRevealButton(node, value);
+    return node;
+  }
+
+  // Elements get a button that shows them in the Elements tool, when it is loaded.
+  function addRevealButton(treeNode, value) {
+    if (!safe(() => value.nodeType === 1 && value.isConnected, false)) return;
+    if (!OTG.tools().some((tool) => tool.id === 'elements')) return;
+    const button = h('button', { class: 'i-reveal', type: 'button', title: 'Show in Elements', 'aria-label': 'Show in Elements' }, '⌖');
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      OTG.events.emit('elements:select', value);
+    });
+    treeNode.firstChild.appendChild(button);
   }
 
   function tree(key, headContent, dim, getEntries, receiver, startOpen) {
@@ -469,7 +483,9 @@
       wrap.appendChild(node);
       return wrap;
     }
-    return tree(null, preview(value, 0, true), false, () => entriesOf(value, value), value, !!opts.expand);
+    const node = tree(null, preview(value, 0, true), false, () => entriesOf(value, value), value, !!opts.expand);
+    addRevealButton(node, value);
+    return node;
   }
 
   // ---------------------------------------------------------------------------
@@ -572,6 +588,10 @@
       padding: 2px 8px; margin: 2px 0; font-family: var(--mono); font-size: 12px; cursor: pointer;
     }
     .i-getter { padding: 0 6px; margin: 0; }
+    .i-reveal {
+      margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px;
+      background: var(--bg2); color: var(--accent); cursor: pointer; font-size: 12px; line-height: 18px;
+    }
     .v-str { color: var(--c-str); }
     .v-text { white-space: pre-wrap; }
     .v-num { color: var(--c-num); }
