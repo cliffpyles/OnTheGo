@@ -371,6 +371,16 @@ describe('lifecycle', () => {
   });
 });
 
+describe('records from workers', () => {
+  it('labels console output, errors, and rejections with where they came from', () => {
+    const c = setupConsole();
+    c.add({ type: 'console', method: 'log', level: 'log', args: ['hi'], source: 'worker: w.js' });
+    c.add({ type: 'error', level: 'error', message: 'boom', filename: 'https://x.example/w.js', lineno: 2, source: 'worker: w.js' });
+    c.add({ type: 'rejection', level: 'error', reason: 'nope', source: 'worker: w.js' });
+    expect(Array.from(c.panel.querySelectorAll('.con-src')).map((s) => s.textContent)).toEqual(['worker: w.js', 'worker: w.js · w.js:2', 'worker: w.js']);
+  });
+});
+
 describe('preserve log', () => {
   afterEach(() => sessionStorage.clear());
   const saved = (entries: unknown[]) => sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entries));

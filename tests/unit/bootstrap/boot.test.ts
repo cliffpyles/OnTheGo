@@ -186,6 +186,34 @@ describe('boot', () => {
     }
   });
 
+  it('logs workers when the workers tool is requested, forwarding their console when the setting is on', () => {
+    class FakeWorker extends EventTarget {
+      postMessage() {}
+      terminate() {}
+    }
+    const { win } = fakeWindow({ href: 'https://pen.example/p?otg.tools=workers' });
+    const blobUrls = { createObjectURL: () => 'blob:wrapper', revokeObjectURL: () => {} };
+    Object.assign(win, { Worker: FakeWorker, URL: blobUrls, Blob, MessageChannel, setTimeout: () => 0 });
+    const api = start({ win, script: null, load: false });
+    expect(api.workers).not.toBeNull();
+    new (win as unknown as { Worker: typeof Worker }).Worker('w.js');
+    expect(api.workers?.entries().map((e) => [e.url, e.consoleForwarded])).toEqual([['https://pen.example/w.js', false]]);
+    api.settings('tool:workers').set('console', true);
+    new (win as unknown as { Worker: typeof Worker }).Worker('w2.js');
+    expect(api.workers?.entries()[1]?.consoleForwarded).toBe(true);
+    api.workers?.subscribe(() => {
+      throw new Error('listener');
+    });
+    new (win as unknown as { Worker: typeof Worker }).Worker('w3.js');
+    expect(api.workers?.entries()).toHaveLength(3);
+  });
+
+  it('leaves workers alone unless the workers tool is requested', () => {
+    const { win } = fakeWindow();
+    const api = start({ win, script: null, load: false });
+    expect(api.workers).toBeNull();
+  });
+
   it('falls back to native log when the console has no warn method', () => {
     const { win, console: native } = fakeWindow();
     delete (win.console as unknown as Record<string, unknown>).warn;
@@ -228,7 +256,7 @@ describe('boot with otg.tools', () => {
       const { win } = fakeWindow({ href: 'https://pen.example/p' + search });
       Object.assign(win, { fetch: vi.fn(), performance });
       const api = start({ win, script: fakeScript('https://cdn.example/otg/bootstrap.js') });
-      expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'console', 'elements', 'network', 'storage', 'info']);
+      expect(loaded().map(([name]) => name)).toEqual(['wrapper', 'console', 'elements', 'network', 'storage', 'workers', 'info']);
       expect(api.network).not.toBeNull();
     }
   });

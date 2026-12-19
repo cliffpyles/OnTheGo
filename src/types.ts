@@ -21,6 +21,8 @@ export interface ConsoleRecord extends RecordBase {
   method: string;
   args: unknown[];
   stack?: string;
+  /** Where it came from, when not the page itself, such as "worker: app.js". */
+  source?: string;
 }
 
 export interface ErrorRecord extends RecordBase {
@@ -30,11 +32,15 @@ export interface ErrorRecord extends RecordBase {
   lineno?: number;
   colno?: number;
   error?: unknown;
+  /** Where it came from, when not the page itself. */
+  source?: string;
 }
 
 export interface RejectionRecord extends RecordBase {
   type: 'rejection';
   reason: unknown;
+  /** Where it came from, when not the page itself. */
+  source?: string;
 }
 
 export interface ResourceErrorRecord extends RecordBase {
@@ -182,6 +188,52 @@ export interface NetworkLog {
   subscribe(listener: (entry: NetworkEntry) => void): Unsubscribe;
 }
 
+/** A message between the page and a worker. */
+export interface WorkerMessage {
+  dir: 'sent' | 'received';
+  /** Epoch milliseconds. */
+  time: number;
+  /** The message as the receiving side got it (a structured clone). */
+  data: unknown;
+}
+
+export interface WorkerError {
+  time: number;
+  message: string;
+  filename?: string;
+  lineno?: number;
+  colno?: number;
+}
+
+/** A Worker or SharedWorker the page created. */
+export interface WorkerEntry {
+  id: number;
+  kind: 'dedicated' | 'shared';
+  /** The script URL, resolved against the page. */
+  url: string;
+  name: string;
+  type: 'classic' | 'module';
+  /** Epoch milliseconds. */
+  time: number;
+  state: 'running' | 'terminated';
+  errors: WorkerError[];
+  /** The most recent messages, oldest first. */
+  messages: WorkerMessage[];
+  /** How many messages there have been, including ones no longer kept. */
+  total: number;
+  /** Whether its console output is forwarded to the Console tool. */
+  consoleForwarded: boolean;
+  /** Lets the panel act on the live worker. */
+  controls?: { post(data: unknown): void; terminate?(): void };
+}
+
+/** The workers the bootstrap has seen, when the workers tool is requested. */
+export interface WorkerLog {
+  entries(): WorkerEntry[];
+  /** Calls listener with an entry when it is added and each time it changes. */
+  subscribe(listener: (entry: WorkerEntry) => void): Unsubscribe;
+}
+
 export interface Settings {
   get<T>(key: string, fallback: T): T;
   set(key: string, value: unknown): void;
@@ -263,6 +315,8 @@ export interface OnTheGoApi {
   capture: Capture;
   /** Requests captured since startup; null unless the network tool was requested. */
   network: NetworkLog | null;
+  /** Workers created since startup; null unless the workers tool was requested. */
+  workers: WorkerLog | null;
   events: Events;
   settings(namespace: string): Settings;
   register(definition: ToolDefinition): Tool | null;

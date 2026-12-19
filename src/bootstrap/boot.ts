@@ -6,6 +6,7 @@ import { createRegistry } from './registry.ts';
 import { loadScript } from './loader.ts';
 import { createNetworkLog, installNetworkCapture } from './network.ts';
 import { installResourceCapture } from './resources.ts';
+import { createWorkerLog, installWorkerCapture } from './workers.ts';
 
 export const VERSION: string = typeof __OTG_VERSION__ === 'string' ? __OTG_VERSION__ : '0.0.0-development';
 
@@ -69,11 +70,6 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
     network = log;
   }
 
-  const report = (level: 'warn' | 'error' | 'info', message: string) => {
-    capture.add({ type: 'onthego', level, message } as NewRecord);
-  };
-
-  const events = createEvents((name, err) => internalLog('warn', 'An event handler for "' + name + '" failed:', err));
   const storage = () => {
     try {
       return win.localStorage;
@@ -82,6 +78,20 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
     }
   };
   const settings = (namespace: string) => createSettings(namespace, storage);
+
+  let workers: OnTheGoApi['workers'] = null;
+  if (ids.includes('workers')) {
+    const log = createWorkerLog({ onListenerError: (err) => internalLog('warn', 'A workers listener failed:', err) });
+    const workerSettings = settings('tool:workers');
+    installWorkerCapture(win, log, { capture, forwardConsole: () => workerSettings.get<boolean>('console', false) === true });
+    workers = log;
+  }
+
+  const report = (level: 'warn' | 'error' | 'info', message: string) => {
+    capture.add({ type: 'onthego', level, message } as NewRecord);
+  };
+
+  const events = createEvents((name, err) => internalLog('warn', 'An event handler for "' + name + '" failed:', err));
 
   const api = {} as OnTheGoApi;
   const createContext = (id: string): ToolContext => {
@@ -101,6 +111,7 @@ export function boot(env: BootEnvironment): OnTheGoApi | null {
     nativeConsole: native,
     capture,
     network,
+    workers,
     events,
     settings,
     register: registry.register,

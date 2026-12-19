@@ -31,6 +31,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads.
 - **Storage**: view, edit, add, and delete local storage, session storage, cookies, IndexedDB records, and files in the origin private file system.
+- **Workers**: the workers the page creates, with their messages and errors, optional forwarding of their console output, and the origin's service workers.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
@@ -142,12 +143,12 @@ You choose tools in the URL you open the page with, using the `otg.tools` query 
 
 | Page URL | What happens |
 | --- | --- |
-| `https://example.com/my-page` | Nothing. OnTheGo loads no files and doesn't patch `console`, `fetch`, or `XMLHttpRequest`. |
+| `https://example.com/my-page` | Nothing. OnTheGo loads no files and doesn't patch `console`, `fetch`, `XMLHttpRequest`, or anything else. |
 | `https://example.com/my-page?otg.tools` | Every tool loads. `?otg.tools=` (with an empty value) does the same. |
 | `https://example.com/my-page?otg.tools=console,network` | Only the listed tools load, in that order as tabs. |
 | `https://example.com/my-page?id=42&otg.tools=elements` | Your app sees `id=42` as usual; OnTheGo loads only Elements. |
 
-Each tool's capture is installed only when that tool is listed: `console` output and errors are recorded only with `console`, and requests only with `network`.
+Each tool's capture is installed only when that tool is listed: `console` output and errors are recorded only with `console`, requests and connections only with `network`, and workers only with `workers`.
 
 ## Configuration
 
@@ -227,6 +228,18 @@ Lists and edits the page's **Local** storage, **Session** storage, **Cookies**, 
 
 OnTheGo keeps its own settings in local storage under keys that start with `onthego:`. They're left out of the list and kept when you clear; the summary says how many are hidden.
 
+### Workers
+
+Lists the `Worker` and `SharedWorker` objects the page creates, including ones created before the panel loaded, and the service workers registered for the origin.
+
+- Each row shows the worker's name or script, its kind (dedicated, module, or shared), whether it's running or terminated, and how many messages and errors it has had.
+- Tap a worker to see its script URL, its uncaught errors with file and line, and the messages between it and the page (↑ sent, ↓ received) as expandable values. While it runs you can send it a message (JSON, or plain text) and terminate a dedicated worker after a second tap.
+- Uncaught worker errors always go to the Console tool too, labeled with the worker they came from.
+- **Forward worker console** sends `console` output and unhandled rejections from dedicated workers created after you turn it on to the Console tool, labeled with the worker. To do that, OnTheGo starts those workers from a small wrapper script (a `blob:` URL) that patches `console` and then loads the real script. Inside them `self.location` reports the wrapper's URL; relative URLs in `importScripts`, `fetch`, and `XMLHttpRequest` are resolved against the real script. It's off by default, and shared workers are never wrapped, since wrapping would stop tabs from sharing them.
+- **Service workers** lists each registration's scope, its active, waiting, and installing scripts and their states, and which one controls the page. **Update** checks for a new version, and **Unregister** removes the registration after a second tap. Tap **Refresh** to re-read the list.
+
+Workers are captured only when `workers` is one of the tools you choose, so `Worker` and `SharedWorker` are untouched otherwise.
+
 ### Info
 
 Facts that are hard to get on a phone without DevTools, in sections:
@@ -301,8 +314,9 @@ OnTheGo targets current mobile browsers: Safari on iOS and iPadOS, and Chrome on
 
 - **Console:** `let` and `const` typed at the prompt don't carry over to the next entry, because each entry is evaluated separately; use `var` or assign to `window`. If the browser's own DevTools are attached, they show OnTheGo's file as the source of console calls. The most recent 1000 records are kept.
 - **Elements:** it can't pick elements inside cross-origin iframes or closed shadow roots. The Styles ordering is approximate: shorthand and longhand properties aren't reconciled, `@layer` order isn't applied, and `@container` conditions aren't evaluated. Rules in cross-origin stylesheets served without CORS can't be read. Selecting an element sets the global `window.$0`.
-- **Storage:** IndexedDB and the Cache API aren't shown. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
+- **Storage:** the Cache API isn't shown. IndexedDB values that JSON can't represent (dates, maps, binary data) can be viewed and deleted but not edited, and IndexedDB doesn't announce changes, so tap ↻ to see the page's. Files can only be written where the browser supports `createWritable` on the page. Cookies are limited to what JavaScript can read: HttpOnly cookies aren't listed, and no cookie's path, domain, expiry, or flags are visible. Cookies you add or edit are written with `path=/` and no expiry. Deleting tries every path and domain the page could have used; a cookie set for another path can't be removed and the tool says so.
 - **Info:** rows a browser doesn't support are left out. Client hints, memory, connection type, and the JS heap are only reported by Chromium-based browsers. Safe-area insets are zero unless the page's viewport tag has `viewport-fit=cover`.
+- **Workers:** workers created inside other workers aren't listed. Forwarding console output only works for dedicated workers; the page's Content Security Policy can block the `blob:` wrapper, in which case the worker starts normally without forwarding, unless the policy makes the browser refuse it after it starts. Messages sent with `postMessage` are kept as the structured clones the receiving side got; the most recent 200 per worker are kept. Service workers' own console output and network requests aren't shown.
 - **Network:** headers and bodies are captured for `fetch` and `XMLHttpRequest` only. Files the page loads itself come from the browser's Resource Timing API, which reports them once they finish, has no headers or bodies, and hides the timing breakdown and sizes of cross-origin files unless the server sends `Timing-Allow-Origin`. Some browsers don't report their status codes. Requests made by service workers aren't listed. Headers the browser adds itself, such as cookies, aren't visible, and cross-origin responses only show the headers the server exposes. The most recent 500 requests and the first 256 KB of each text body are kept; streamed and binary bodies aren't captured.
 
 ## Contributing

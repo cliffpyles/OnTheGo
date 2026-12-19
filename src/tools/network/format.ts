@@ -1,6 +1,6 @@
 import type { NetworkEntry } from '../../types.ts';
 
-export { formatBytes, formatDuration } from '../../shared/format.ts';
+export { clockTime, formatBytes, formatDuration } from '../../shared/format.ts';
 
 /** A short name for a row (last path segment and query) and where it lives. */
 export function splitUrl(url: string): { name: string; location: string } {
@@ -89,11 +89,4 @@ export function typeLabel(entry: NetworkEntry): string {
 /** Whether a resource came from the browser's cache (nothing was transferred, but there was a body). */
 export function isCached(entry: NetworkEntry): boolean {
   return !!entry.timing && entry.timing.transferSize === 0 && entry.timing.decodedSize > 0;
-}
-
-/** A time of day to the millisecond, 24-hour: "14:03:09.042". */
-export function clockTime(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + pad(d.getMilliseconds(), 3);
 }

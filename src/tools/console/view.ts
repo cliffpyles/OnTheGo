@@ -228,7 +228,7 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext, p
       default:
         break;
     }
-    addRow(record.level, formatArgs(record.args, ui.inspect), { stack: record.stack });
+    addRow(record.level, formatArgs(record.args, ui.inspect), { stack: record.stack, location: record.source });
   }
 
   function renderRepl(record: ReplRecord): void {
@@ -264,7 +264,7 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext, p
         const err = record.error;
         const hasError = err !== null && typeof err === 'object';
         addRow('error', ['Uncaught ' + (hasError ? textOf(err) : record.message)], {
-          location: locationText(record),
+          location: record.source ? record.source + ' · ' + locationText(record) : locationText(record),
           stack: hasError ? stackOf(err, capture.cleanStack) : ''
         });
         break;
@@ -273,7 +273,8 @@ export function createConsoleView(container: HTMLElement, ctx: MountedContext, p
         const reason = record.reason;
         const isErr = reason instanceof Error;
         addRow('error', ['Uncaught (in promise) ', isErr ? textOf(reason) : ui.inspect(reason)], {
-          stack: isErr ? stackOf(reason, capture.cleanStack) : ''
+          stack: isErr ? stackOf(reason, capture.cleanStack) : '',
+          location: record.source
         });
         break;
       }
