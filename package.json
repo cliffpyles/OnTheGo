@@ -4,7 +4,7 @@
   "private": true,
   "description": "Lightweight in-page developer tools for devices without browser DevTools.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitest/browser-playwright": "^5.1.2",
