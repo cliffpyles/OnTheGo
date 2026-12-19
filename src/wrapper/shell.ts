@@ -1,0 +1,390 @@
+/**
+ * The wrapper UI: a floating launcher, a resizable bottom sheet with one tab
+ * per tool, and the helpers tools use. Everything renders inside a Shadow
+ * DOM root so page CSS and OnTheGo CSS don't affect each other.
+ */
+import type { MountedContext, OnTheGoApi, Tool, UiApi } from '../types.ts';
+import { isOff } from '../bootstrap/config.ts';
+import { h, safe } from '../shared/dom.ts';
+import { createInspector } from './inspector.ts';
+import { CSS, LAUNCHER_ICON } from './styles.ts';
+
+export const MIN_SHEET_HEIGHT = 160;
+export const DRAG_THRESHOLD = 6;
+export const LAUNCHER_SIZE = 48;
+const LAUNCHER_LABEL = 'Open OnTheGo developer tools';
+
+interface TabEntry {
+  tool: Tool;
+  tab: HTMLElement;
+  panel: HTMLElement;
+  mounted: boolean;
+}
+
+interface Position {
+  right: number;
+  bottom: number;
+}
+
+/** Clamps a sheet height to [min(MIN, viewport), viewport - 8]. */
+export function clampHeight(px: number, viewportHeight: number): number {
+  return Math.max(Math.min(MIN_SHEET_HEIGHT, viewportHeight), Math.min(px, viewportHeight - 8));
+}
+
+/** Keeps the launcher fully on screen. */
+export function clampLauncher(pos: Position, width: number, height: number): Position {
+  return {
+    right: Math.min(Math.max(0, pos.right), Math.max(0, width - LAUNCHER_SIZE)),
+    bottom: Math.min(Math.max(0, pos.bottom), Math.max(0, height - LAUNCHER_SIZE))
+  };
+}
+
+/**
+ * How far the on-screen keyboard covers the bottom of the layout viewport.
+ * On iOS the layout viewport keeps its height when the keyboard opens and
+ * only the visual viewport shrinks.
+ */
+export function keyboardOffset(innerHeight: number, vv: { height: number; offsetTop: number } | null | undefined): number {
+  return vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+}
+
+/** Parses otg.open: null (stay closed), true (open the active tool) or a tool id. */
+export function parseOpen(value: string | undefined): true | string | null {
+  if (value == null || isOff(value)) return null;
+  return /^(1|true|yes|on|)$/i.test(value.trim()) ? true : value.trim().toLowerCase();
+}
+
+export interface Shell extends UiApi {
+  /** Removes the UI and its listeners (used by tests). */
+  destroy(): void;
+}
+
+export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): Shell {
+  const doc = win.document;
+  const settings = otg.settings('wrapper');
+  const config = otg.config;
+  const launcherHidden = isOff(config.launcher);
+
+  // A custom element name keeps page selectors like `div { … }` off the
+  // host, and !important inline styles beat ordinary page rules.
+  const host = doc.createElement('onthego-root');
+  host.setAttribute('data-onthego', 'root');
+  host.style.cssText =
+    'all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important; ' +
+    'width: 0 !important; height: 0 !important; z-index: 2147483647 !important; display: block !important;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.appendChild(h('style', null, CSS));
+
+  const app = h('div', { class: 'otg' });
+  root.appendChild(app);
+
+  const badge = h('span', { class: 'badge', hidden: true });
+  const launcher = h('button', { class: 'launcher', type: 'button', 'aria-label': LAUNCHER_LABEL });
+  launcher.innerHTML = LAUNCHER_ICON;
+  launcher.appendChild(badge);
+
+  const tabs = h('nav', { class: 'tabs', role: 'tablist' });
+  const closeButton = h('button', { class: 'close', type: 'button', 'aria-label': 'Close' }, '×');
+  const grabber = h('div', { class: 'grabber', 'aria-hidden': 'true' }, [h('span')]);
+  const panels = h('div', { class: 'panels' });
+  const emptyNotice = h('div', { class: 'empty' }, 'No tools loaded yet.');
+  panels.appendChild(emptyNotice);
+  const sheet = h('section', { class: 'sheet', hidden: true, 'aria-label': 'OnTheGo developer tools' }, [
+    grabber,
+    h('header', { class: 'bar' }, [tabs, closeButton]),
+    panels
+  ]);
+
+  app.appendChild(launcher);
+  app.appendChild(sheet);
+  doc.documentElement.appendChild(host);
+
+  // Re-attach the host if the page replaces large parts of the document.
+  const keepAttached = new MutationObserver(() => {
+    if (!host.isConnected) doc.documentElement.appendChild(host);
+  });
+  keepAttached.observe(doc.documentElement, { childList: true });
+
+  // -------------------------------------------------------------------------
+  // Tabs
+  // -------------------------------------------------------------------------
+
+  const entries = new Map<string, TabEntry>();
+  let activeId: string | null = null;
+  let isOpenNow = false;
+  let pendingOpen = parseOpen(config.open);
+
+  const nativeError = (...args: unknown[]) => otg.nativeConsole.error?.call(win.console, '[OnTheGo]', ...args);
+
+  function call(entry: TabEntry, method: 'show' | 'hide'): void {
+    const fn = entry.tool.definition[method];
+    if (typeof fn !== 'function') return;
+    try {
+      fn.call(entry.tool.definition, entry.panel, entry.tool.ctx as MountedContext);
+    } catch (err) {
+      nativeError(entry.tool.id, method, err);
+    }
+  }
+
+  function ensureMounted(entry: TabEntry): void {
+    if (entry.mounted) return;
+    entry.mounted = true;
+    const mount = entry.tool.definition.mount;
+    if (typeof mount !== 'function') return;
+    try {
+      mount.call(entry.tool.definition, entry.panel, entry.tool.ctx as MountedContext);
+    } catch (err) {
+      entry.panel.textContent = '';
+      entry.panel.appendChild(h('div', { class: 'panel-error' },
+        'The "' + entry.tool.id + '" tool failed to start.\n' + (err instanceof Error && err.stack ? err.stack : String(err))));
+    }
+  }
+
+  function select(id: string): void {
+    const next = entries.get(id);
+    if (!next) return;
+    const previous = activeId ? entries.get(activeId) : undefined;
+    if (previous && previous !== next) {
+      previous.tab.setAttribute('aria-selected', 'false');
+      previous.panel.classList.remove('active');
+      if (isOpenNow) call(previous, 'hide');
+    }
+    activeId = id;
+    settings.set('active', id);
+    next.tab.setAttribute('aria-selected', 'true');
+    next.panel.classList.add('active');
+    if (isOpenNow) {
+      ensureMounted(next);
+      if (previous !== next) call(next, 'show');
+    }
+  }
+
+  function addTool(tool: Tool): void {
+    if (entries.has(tool.id)) return;
+    emptyNotice.remove();
+    const tab = h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': 'false', 'data-tool': tool.id }, tool.title);
+    const panel = h('div', { class: 'panel', role: 'tabpanel', 'data-tool': tool.id });
+    tab.addEventListener('click', () => select(tool.id));
+    tabs.appendChild(tab);
+    panels.appendChild(panel);
+    entries.set(tool.id, { tool, tab, panel, mounted: false });
+    if (!activeId || tool.id === settings.get<string | null>('active', null)) select(tool.id);
+    if (pendingOpen === true || pendingOpen === tool.id) {
+      const target = pendingOpen === true ? activeId : tool.id;
+      pendingOpen = null;
+      open(target ?? undefined);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Open / close
+  // -------------------------------------------------------------------------
+
+  function open(id?: string): void {
+    if (id && entries.has(id) && id !== activeId) select(id);
+    if (isOpenNow) return;
+    isOpenNow = true;
+    sheet.hidden = false;
+    launcher.hidden = true;
+    applySheetGeometry();
+    clearBadge();
+    const entry = activeId ? entries.get(activeId) : undefined;
+    if (entry) {
+      ensureMounted(entry);
+      call(entry, 'show');
+    }
+    otg.events.emit('ui:open', { tool: activeId });
+  }
+
+  function close(): void {
+    if (!isOpenNow) return;
+    isOpenNow = false;
+    sheet.hidden = true;
+    launcher.hidden = launcherHidden;
+    const entry = activeId ? entries.get(activeId) : undefined;
+    if (entry) call(entry, 'hide');
+    otg.events.emit('ui:close', { tool: activeId });
+  }
+
+  closeButton.addEventListener('click', close);
+
+  // -------------------------------------------------------------------------
+  // Sheet geometry: resizable height, kept above the on-screen keyboard
+  // -------------------------------------------------------------------------
+
+  let heightRatio = Number(settings.get('height', 0.5)) || 0.5;
+
+  function viewportHeight(): number {
+    return win.visualViewport ? win.visualViewport.height : win.innerHeight;
+  }
+
+  function applySheetGeometry(): void {
+    if (!isOpenNow) return;
+    sheet.style.bottom = keyboardOffset(win.innerHeight, win.visualViewport) + 'px';
+    sheet.style.height = clampHeight(heightRatio * win.innerHeight, viewportHeight()) + 'px';
+  }
+
+  const onResize = () => {
+    applySheetGeometry();
+    placeLauncher();
+  };
+  win.visualViewport?.addEventListener('resize', applySheetGeometry);
+  win.visualViewport?.addEventListener('scroll', applySheetGeometry);
+  win.addEventListener('resize', onResize);
+
+  grabber.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    safe(() => grabber.setPointerCapture(event.pointerId), undefined);
+    const startY = event.clientY;
+    const startHeight = sheet.getBoundingClientRect().height;
+    const move = (e: PointerEvent) => {
+      const height = clampHeight(startHeight + (startY - e.clientY), viewportHeight());
+      sheet.style.height = height + 'px';
+      heightRatio = height / win.innerHeight;
+    };
+    const end = () => {
+      grabber.removeEventListener('pointermove', move);
+      grabber.removeEventListener('pointerup', end);
+      grabber.removeEventListener('pointercancel', end);
+      settings.set('height', Number(heightRatio.toFixed(3)));
+    };
+    grabber.addEventListener('pointermove', move);
+    grabber.addEventListener('pointerup', end);
+    grabber.addEventListener('pointercancel', end);
+  });
+
+  // -------------------------------------------------------------------------
+  // Launcher: tap to open, drag to move
+  // -------------------------------------------------------------------------
+
+  let launcherPos: Position = settings.get<Position | null>('launcher', null) ?? { right: 16, bottom: 16 };
+
+  function placeLauncher(): void {
+    launcherPos = clampLauncher(launcherPos, win.innerWidth, win.innerHeight);
+    launcher.style.right = 'calc(' + launcherPos.right + 'px + env(safe-area-inset-right))';
+    launcher.style.bottom = 'calc(' + launcherPos.bottom + 'px + env(safe-area-inset-bottom))';
+  }
+
+  launcher.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    safe(() => launcher.setPointerCapture(event.pointerId), undefined);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const start = { ...launcherPos };
+    let dragging = false;
+    const move = (e: PointerEvent) => {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      dragging = true;
+      launcherPos = { right: start.right - dx, bottom: start.bottom - dy };
+      placeLauncher();
+    };
+    const end = (e: PointerEvent) => {
+      launcher.removeEventListener('pointermove', move);
+      launcher.removeEventListener('pointerup', end);
+      launcher.removeEventListener('pointercancel', end);
+      if (dragging) settings.set('launcher', launcherPos);
+      else if (e.type === 'pointerup') open();
+    };
+    launcher.addEventListener('pointermove', move);
+    launcher.addEventListener('pointerup', end);
+    launcher.addEventListener('pointercancel', end);
+  });
+  launcher.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      open();
+    }
+  });
+
+  placeLauncher();
+  launcher.hidden = launcherHidden;
+
+  // -------------------------------------------------------------------------
+  // Error badge
+  // -------------------------------------------------------------------------
+
+  let unseenErrors = otg.capture.all().filter((record) => record.level === 'error').length;
+
+  function renderBadge(): void {
+    badge.hidden = unseenErrors === 0;
+    badge.textContent = unseenErrors > 99 ? '99+' : String(unseenErrors);
+    launcher.setAttribute('aria-label', LAUNCHER_LABEL + (unseenErrors ? ' (' + unseenErrors + ' new errors)' : ''));
+  }
+
+  function clearBadge(): void {
+    unseenErrors = 0;
+    renderBadge();
+  }
+
+  const stopBadge = otg.capture.subscribe((record) => {
+    if (record.level === 'error' && !isOpenNow) {
+      unseenErrors++;
+      renderBadge();
+    }
+  });
+  renderBadge();
+
+  // -------------------------------------------------------------------------
+  // Public API
+  // -------------------------------------------------------------------------
+
+  const styled = new Set<string>();
+  const inspect = createInspector({
+    canReveal: () => otg.tools().some((tool) => tool.id === 'elements'),
+    reveal: (el) => otg.events.emit('elements:select', el)
+  });
+
+  function isOwn(node: unknown): boolean {
+    if (!node || typeof node !== 'object') return false;
+    const n = node as Node;
+    if (n === host || safe(() => host.contains(n), false)) return true;
+    if (safe(() => n.getRootNode() === root, false)) return true;
+    return safe(() => n.nodeType === 1 && (n as Element).hasAttribute('data-onthego'), false);
+  }
+
+  const ui: Shell = {
+    root,
+    host,
+    h,
+    inspect,
+    open,
+    close,
+    toggle: () => (isOpenNow ? close() : open()),
+    select,
+    isOpen: () => isOpenNow,
+    addStyle(css, key) {
+      const id = key || css;
+      if (styled.has(id)) return;
+      styled.add(id);
+      root.insertBefore(h('style', null, css), app);
+    },
+    isOwn,
+    // A full-viewport layer above the page and below the launcher and panel.
+    // It ignores pointer events; children can opt back in.
+    addLayer() {
+      const layer = h('div', { class: 'layer' });
+      app.insertBefore(layer, app.firstChild);
+      return layer;
+    },
+    // The vertical span of the viewport not covered by the panel.
+    visibleArea() {
+      const bottom = isOpenNow ? sheet.getBoundingClientRect().top : win.innerHeight;
+      return { top: 0, bottom: Math.max(0, bottom) };
+    },
+    destroy() {
+      keepAttached.disconnect();
+      stopBadge();
+      win.visualViewport?.removeEventListener('resize', applySheetGeometry);
+      win.visualViewport?.removeEventListener('scroll', applySheetGeometry);
+      win.removeEventListener('resize', onResize);
+      host.remove();
+      if (otg.ui === ui) otg.ui = null;
+    }
+  };
+
+  otg.ui = ui;
+  otg.onRegister(addTool);
+  return ui;
+}
