@@ -113,6 +113,9 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
   let activeId: string | null = null;
   let isOpenNow = false;
   let pendingOpen = parseOpen(config.open);
+  // Read once: selecting the first tool saves it, which would otherwise
+  // overwrite the remembered tab before that tool registers.
+  const rememberedTab = settings.get<string | null>('active', null);
 
   const nativeError = (...args: unknown[]) => otg.nativeConsole.error?.call(win.console, '[OnTheGo]', ...args);
 
@@ -168,7 +171,7 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
     tabs.appendChild(tab);
     panels.appendChild(panel);
     entries.set(tool.id, { tool, tab, panel, mounted: false });
-    if (!activeId || tool.id === settings.get<string | null>('active', null)) select(tool.id);
+    if (!activeId || tool.id === rememberedTab) select(tool.id);
     if (pendingOpen === true || pendingOpen === tool.id) {
       const target = pendingOpen === true ? activeId : tool.id;
       pendingOpen = null;

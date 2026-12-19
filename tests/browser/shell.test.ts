@@ -210,6 +210,19 @@ describe('tabs', () => {
     expect(b.mount).not.toHaveBeenCalled();
   });
 
+  it('remembers the last tab across reloads', () => {
+    const first = setupUi();
+    first.otg.register(tool('a'));
+    first.otg.register(tool('b'));
+    first.ui.select('b');
+    const saved = first.fake.storage.getItem('onthego:wrapper:active');
+    expect(saved).toBe('"b"');
+    const second = setupUi({ before: (otg) => otg.settings('wrapper').set('active', 'b') });
+    second.otg.register(tool('a'));
+    second.otg.register(tool('b'));
+    expect(q(second.ui, '.tab[aria-selected="true"]').textContent).toBe('B');
+  });
+
   it('works with tools that define no hooks at all', () => {
     const { ui, otg } = setupUi();
     otg.register({ id: 'bare' });
