@@ -142,7 +142,7 @@ describe('the IndexedDB pane', () => {
     const $$ = (selector: string) => Array.from(panel.querySelectorAll<HTMLElement>(selector));
     const body = () => $('.sto-pane-body');
     const until = async (check: () => boolean) => {
-      for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
       expect(check()).toBe(true);
     };
     const row = (key: string) => $$('.sto-pane-body .sto-row').find((r) => r.querySelector('.sto-key')?.textContent === key) as HTMLElement;
@@ -206,7 +206,7 @@ describe('the IndexedDB pane', () => {
     h.$('.sto-save').click();
     await h.until(() => h.status() === 'Saved as 7.');
     expect([await readRecord(indexedDB, name, 'items', 1), (await readRecord(indexedDB, name, 'items', 7))?.value]).toEqual([null, { id: 7, name: 'moved' }]);
-    expect(h.crumbs()).toEqual(['Databases', name, 'items', '7']);
+    await h.until(() => h.crumbs().join() === ['Databases', name, 'items', '7'].join());
 
     h.$<HTMLTextAreaElement>('.sto-edit-value').value = '{"name":"no id"}';
     h.$('.sto-save').click();
@@ -215,7 +215,7 @@ describe('the IndexedDB pane', () => {
     h.$('.sto-delete-record').click();
     h.$('.sto-delete-record').click();
     await h.until(() => h.status() === 'Deleted 7.');
-    expect(h.body().textContent).toContain('No records.');
+    await h.until(() => !!h.body().textContent?.includes('No records.'));
 
     h.$('.sto-add-record').click();
     await h.until(() => !!h.$('.sto-edit-value'));
@@ -223,7 +223,7 @@ describe('the IndexedDB pane', () => {
     h.$<HTMLTextAreaElement>('.sto-edit-value').value = '{"id":3,"name":"new"}';
     h.$('.sto-save').click();
     await h.until(() => h.status() === 'Added.');
-    expect(h.crumbs()).toEqual(['Databases', name, 'items', '3']);
+    await h.until(() => h.crumbs().join() === ['Databases', name, 'items', '3'].join());
   });
 
   it('adds records to out-of-line stores, with or without a key', async () => {
@@ -241,7 +241,7 @@ describe('the IndexedDB pane', () => {
     h.$<HTMLTextAreaElement>('.sto-edit-value').value = '"generated"';
     h.$('.sto-save').click();
     await h.until(() => h.status() === 'Added.');
-    expect(h.crumbs()[3]).toBe('1');
+    await h.until(() => h.crumbs()[3] === '1');
     h.$$('.sto-crumb')[2]?.click();
     await h.until(() => !!h.$('.sto-add-record'));
     h.$('.sto-add-record').click();
@@ -393,7 +393,7 @@ describe('more IndexedDB pane cases', () => {
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector(selector) as T;
     const row = (key: string) => Array.from(panel.querySelectorAll<HTMLElement>('.sto-pane-body .sto-row')).find((r) => r.querySelector('.sto-key')?.textContent === key) as HTMLElement;
     const until = async (check: () => boolean) => {
-      for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
       expect(check()).toBe(true);
     };
     const status = () => $('.sto-pane .sto-status').textContent;

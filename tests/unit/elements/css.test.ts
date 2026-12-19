@@ -232,7 +232,7 @@ describe('isInherited and shorthandsOf', () => {
 });
 
 describe('markCascade', () => {
-  const d = (prop: string, value = 'x', important = false) => ({ prop, value, important });
+  const d = (prop: string, value = 'x', important = false): Declaration => ({ prop, value, important });
 
   it('lets nearer levels win regardless of !important further up', () => {
     const own = [d('color')];

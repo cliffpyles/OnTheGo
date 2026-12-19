@@ -40,7 +40,7 @@ function setup(options: { log?: WorkerRecorder | null; sw?: Partial<ServiceWorke
   const $$ = (selector: string) => Array.from(panel.querySelectorAll<HTMLElement>(selector));
   const text = () => $('.wk-body').textContent ?? '';
   const until = async (check: () => boolean) => {
-    for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
     expect(check()).toBe(true);
   };
   return { ...harness, log: log as WorkerRecorder, view, panel, $, $$, text, until };

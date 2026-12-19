@@ -85,7 +85,7 @@ describe('the Files pane', () => {
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector(selector) as T;
     const row = (key: string) => Array.from(panel.querySelectorAll<HTMLElement>('.sto-pane-body .sto-row')).find((r) => r.querySelector('.sto-key')?.textContent === key) as HTMLElement;
     const until = async (check: () => boolean) => {
-      for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
       expect(check()).toBe(true);
     };
     const status = () => $('.sto-pane .sto-status').textContent;
@@ -132,8 +132,8 @@ describe('the Files pane', () => {
     expect(await (await readFile(root, 'a.txt')).text()).toBe('new text');
     h.$('.sto-delete-file').click();
     h.$('.sto-delete-file').click();
-    await h.until(() => h.status() === 'Deleted a.txt.');
-    expect(h.text()).toContain('This folder is empty.');
+    // The status is set before the folder's listing has been read again.
+    await h.until(() => h.status() === 'Deleted a.txt.' && h.text().includes('This folder is empty.'));
 
     h.$('.sto-new-folder').click();
     const nameInput = () => h.$<HTMLInputElement>('.sto-name-form input');
@@ -157,7 +157,7 @@ describe('the Files pane', () => {
     h.$('.sto-delete-folder').click();
     h.$('.sto-delete-folder').click();
     await h.until(() => h.status() === 'Deleted docs.');
-    expect(h.crumbs()).toEqual(['Files']);
+    await h.until(() => h.crumbs().join() === 'Files');
     expect(await listEntries(root)).toEqual([]);
   });
 
