@@ -50,12 +50,17 @@ export const CSS = `
       box-shadow: 0 -6px 24px rgba(0,0,0,.18);
       padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
       padding-bottom: env(safe-area-inset-bottom);
+      overscroll-behavior: contain;
     }
+    /* A tall, full-width handle; ::before reaches above the sheet's edge so a
+       thumb landing just over the sheet still grabs it (about 44px in all). */
     .grabber {
-      flex: none; height: 20px; display: flex; align-items: center; justify-content: center;
-      cursor: ns-resize; touch-action: none;
+      flex: none; position: relative; height: 26px; display: flex; align-items: center; justify-content: center;
+      cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none;
     }
-    .grabber span { width: 40px; height: 5px; border-radius: 3px; background: var(--border); }
+    .grabber::before { content: ""; position: absolute; left: 0; right: 0; top: -18px; bottom: 0; }
+    .grabber span { width: 44px; height: 5px; border-radius: 3px; background: var(--border); transition: background .1s, width .1s; }
+    .grabber.dragging span, .grabber:active span { background: var(--accent); width: 56px; }
     .bar { flex: none; display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
     .tabs {
       flex: 1; display: flex; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
@@ -71,7 +76,8 @@ export const CSS = `
       font-size: 22px; line-height: 1; color: var(--muted);
     }
     .panels { flex: 1; position: relative; min-height: 0; }
-    .panel { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; }
+    .panel { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; overscroll-behavior: contain; }
+    .panel * { overscroll-behavior: contain; }
     .panel.active { display: flex; }
     .panel-error { padding: 12px; color: var(--err-fg); font-family: var(--mono); white-space: pre-wrap; }
     .empty { padding: 16px; color: var(--muted); }

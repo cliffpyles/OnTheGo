@@ -64,6 +64,22 @@ export function keyboardOffset(innerHeight: number, vv: { height: number; offset
   return vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
 }
 
+/** The sheet's CSS height for a share of the viewport, kept between MIN_SHEET_HEIGHT and 8px short of the top. */
+export function sheetHeight(ratio: number, unit: 'vh' | 'dvh'): string {
+  const share = Math.round(ratio * 10000) / 100;
+  return 'clamp(min(' + MIN_SHEET_HEIGHT + 'px, 100' + unit + '), ' + share + unit + ', calc(100' + unit + ' - 8px))';
+}
+
+/** Whether an element takes typed text (and so opens the on-screen keyboard). */
+export function isEditable(el: Element | null | undefined): boolean {
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') {
+    return !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test((el as HTMLInputElement).type);
+  }
+  return (el as HTMLElement).isContentEditable === true;
+}
+
 /** Parses otg.open: null (stay closed), true (open the active tool) or a tool id. */
 export function parseOpen(value: string | undefined): true | string | null {
   if (value == null || isOff(value)) return null;
@@ -237,10 +253,29 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
     return win.visualViewport ? win.visualViewport.height : win.innerHeight;
   }
 
+  /** True while one of OnTheGo's own text fields has focus, so the on-screen keyboard is ours. */
+  function typing(): boolean {
+    return isEditable(root.activeElement);
+  }
+
+  /**
+   * Normally the sheet is sized and pinned by CSS alone (a share of the
+   * dynamic viewport height, bottom: 0), so the browser keeps it in place
+   * while the page scrolls or the toolbars collapse. Only while the
+   * keyboard is open for one of our fields does it move, in pixels, to sit
+   * above the keyboard.
+   */
   function applySheetGeometry(): void {
     if (!isOpenNow) return;
-    sheet.style.bottom = keyboardOffset(win.innerHeight, win.visualViewport) + 'px';
-    sheet.style.height = clampHeight(heightRatio * win.innerHeight, viewportHeight()) + 'px';
+    const lift = typing() ? keyboardOffset(win.innerHeight, win.visualViewport) : 0;
+    if (lift > 0) {
+      sheet.style.bottom = lift + 'px';
+      sheet.style.height = clampHeight(heightRatio * win.innerHeight, viewportHeight()) + 'px';
+      return;
+    }
+    sheet.style.bottom = '';
+    sheet.style.height = sheetHeight(heightRatio, 'vh');
+    sheet.style.height = sheetHeight(heightRatio, 'dvh');
   }
 
   const onResize = () => {
@@ -250,10 +285,18 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
   win.visualViewport?.addEventListener('resize', applySheetGeometry);
   win.visualViewport?.addEventListener('scroll', applySheetGeometry);
   win.addEventListener('resize', onResize);
+  // The keyboard opens and closes with focus; check again once it settles.
+  const onFocusChange = () => {
+    applySheetGeometry();
+    win.setTimeout(applySheetGeometry, 300);
+  };
+  root.addEventListener('focusin', onFocusChange);
+  root.addEventListener('focusout', onFocusChange);
 
   grabber.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     safe(() => grabber.setPointerCapture(event.pointerId), undefined);
+    grabber.classList.add('dragging');
     const startY = event.clientY;
     const startHeight = sheet.getBoundingClientRect().height;
     const move = (e: PointerEvent) => {
@@ -262,10 +305,13 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
       heightRatio = height / win.innerHeight;
     };
     const end = () => {
+      grabber.classList.remove('dragging');
       grabber.removeEventListener('pointermove', move);
       grabber.removeEventListener('pointerup', end);
       grabber.removeEventListener('pointercancel', end);
-      settings.set('height', Number(heightRatio.toFixed(3)));
+      heightRatio = Number(heightRatio.toFixed(3));
+      settings.set('height', heightRatio);
+      applySheetGeometry();
     };
     grabber.addEventListener('pointermove', move);
     grabber.addEventListener('pointerup', end);
@@ -398,6 +444,8 @@ export function createShell(otg: OnTheGoApi, win: Window & typeof globalThis): S
       win.visualViewport?.removeEventListener('resize', applySheetGeometry);
       win.visualViewport?.removeEventListener('scroll', applySheetGeometry);
       win.removeEventListener('resize', onResize);
+      root.removeEventListener('focusin', onFocusChange);
+      root.removeEventListener('focusout', onFocusChange);
       host.remove();
       if (otg.ui === ui) otg.ui = null;
     }

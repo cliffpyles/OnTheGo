@@ -3,6 +3,8 @@ import {
   clampLauncher,
   DEFAULT_LAUNCHER_POSITION,
   keyboardOffset,
+  sheetHeight,
+  isEditable,
   LAUNCHER_SIZE,
   MIN_SHEET_HEIGHT,
   parseOpen,
@@ -64,5 +66,31 @@ describe('parseOpen', () => {
     [' Elements ', 'elements']
   ])('parses %j as %j', (input, expected) => {
     expect(parseOpen(input)).toBe(expected);
+  });
+});
+
+describe('sheetHeight', () => {
+  it('builds a clamped share of the viewport', () => {
+    expect(sheetHeight(0.5, 'dvh')).toBe('clamp(min(160px, 100dvh), 50dvh, calc(100dvh - 8px))');
+    expect(sheetHeight(0.333, 'vh')).toBe('clamp(min(160px, 100vh), 33.3vh, calc(100vh - 8px))');
+  });
+});
+
+describe('isEditable', () => {
+  it('recognises fields that open the keyboard', () => {
+    const make = (tag: string, type?: string) => {
+      const el = document.createElement(tag);
+      if (type) (el as HTMLInputElement).type = type;
+      return el;
+    };
+    expect(isEditable(make('textarea'))).toBe(true);
+    expect(isEditable(make('input'))).toBe(true);
+    expect(isEditable(make('input', 'search'))).toBe(true);
+    expect(isEditable(make('input', 'checkbox'))).toBe(false);
+    expect(isEditable(make('button'))).toBe(false);
+    const editable = make('div');
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    expect(isEditable(editable)).toBe(true);
+    expect(isEditable(null)).toBe(false);
   });
 });

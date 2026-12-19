@@ -326,7 +326,7 @@ describe('dragging', () => {
     pointer(grabber, 'pointerdown', 100, 300);
     pointer(grabber, 'pointermove', 100, 5000);
     pointer(grabber, 'pointercancel', 100, 5000);
-    expect(sheet.getBoundingClientRect().height).toBe(160);
+    expect(sheet.getBoundingClientRect().height).toBeCloseTo(160, 0);
   });
 
   it('restores a saved height', () => {
@@ -341,20 +341,54 @@ describe('on-screen keyboard', () => {
     delete (window as unknown as Record<string, unknown>).visualViewport;
   });
 
-  it('lifts the sheet above the keyboard when the visual viewport shrinks', () => {
+  it('lifts the sheet above the keyboard only while one of its own fields has focus', () => {
     const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-    const { ui } = setupUi();
+    const { ui, otg } = setupUi();
+    otg.register(tool('a', { mount: (el: HTMLElement) => { el.appendChild(document.createElement('input')); } }));
     ui.open();
     const sheet = q(ui, '.sheet');
-    expect(sheet.style.bottom).toBe('0px');
+    expect(sheet.style.bottom).toBe('');
+    // Without focus in the sheet, a smaller visual viewport (page zoom, the
+    // page's own keyboard, toolbars) leaves the sheet where CSS put it.
     vv.height = window.innerHeight - 300;
     vv.dispatchEvent(new Event('resize'));
+    expect(sheet.style.bottom).toBe('');
+    const input = q(ui, '.panel input') as HTMLInputElement;
+    input.focus();
     expect(sheet.style.bottom).toBe('300px');
     expect(parseFloat(sheet.style.height)).toBeLessThanOrEqual(vv.height - 8);
     vv.offsetTop = 50;
     vv.dispatchEvent(new Event('scroll'));
     expect(sheet.style.bottom).toBe('250px');
+    input.blur();
+    expect(sheet.style.bottom).toBe('');
+    expect(sheet.style.height).toContain('dvh');
+  });
+});
+
+describe('pinning', () => {
+  it('sizes the sheet with CSS so it follows the viewport without script', () => {
+    const { ui } = setupUi();
+    ui.open();
+    const sheet = q(ui, '.sheet');
+    expect(sheet.style.height).toContain('50dvh');
+    expect(sheet.style.bottom).toBe('');
+    expect(Math.round(sheet.getBoundingClientRect().bottom)).toBe(window.innerHeight);
+  });
+
+  it('gives the resize handle a tall touch target that reaches above the sheet', () => {
+    const { ui } = setupUi();
+    ui.open();
+    const grabber = q(ui, '.grabber');
+    const before = getComputedStyle(grabber, '::before');
+    expect(grabber.getBoundingClientRect().height).toBeGreaterThanOrEqual(26);
+    expect(parseFloat(before.top)).toBeLessThanOrEqual(-18);
+    expect(grabber.getBoundingClientRect().width).toBe(q(ui, '.sheet').getBoundingClientRect().width);
+    pointer(grabber, 'pointerdown', 100, 400);
+    expect(grabber.classList.contains('dragging')).toBe(true);
+    pointer(grabber, 'pointerup', 100, 400);
+    expect(grabber.classList.contains('dragging')).toBe(false);
   });
 });
 
