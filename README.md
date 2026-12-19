@@ -8,6 +8,8 @@ Lightweight developer tools that run inside a web page, for phones and tablets w
 
 OnTheGo adds a touch-friendly panel to any page with one script tag. It was built for CodePen pens viewed on iPhone, iPad, and Android, but it works on any site.
 
+![OnTheGo on three phone screens. Console shows a log group, an expanded object, collections, and error and warning counts. Elements shows a selected product card highlighted on the page, with its matched CSS rules. Network lists eight requests: successful fetch and XHR calls, two 404s, a failed connection, and an aborted request.](docs/screenshot.png)
+
 ## Table of contents
 
 - [Features](#features)
@@ -305,6 +307,7 @@ npm run dev
 | `npm test` | Runs all tests. |
 | `npm run coverage` | Runs all tests and enforces the coverage thresholds. |
 | `npm run lint:commits` | Checks every commit message against Conventional Commits. |
+| `npm run screenshot` | Builds, then renders `docs/screenshot.png` from the CodePen demo in Chromium. |
 
 ### Project layout
 
@@ -319,6 +322,7 @@ npm run dev
 | `tests/unit/`, `tests/browser/` | Tests that run in jsdom, and tests that run in headless Chromium. |
 | `demo/` | A development page that exercises every tool against the local build. |
 | `codepen/` | The public demo, published to CodePen on every release. |
+| `docs/` | Images for this README. |
 
 To add a tool, create `src/tools/<id>/index.ts` and add an entry to `scripts/entries.ts`. A tool can be split into modules in the source and still ship as a single file. Tools must not depend on each other at runtime; shared helpers come through `ctx`.
 

@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
     "lint:commits": "node scripts/commitlint.ts",
-    "release": "node scripts/release.ts"
+    "release": "node scripts/release.ts",
+    "screenshot": "node scripts/build.ts && node scripts/screenshot.ts"
   },
   "engines": {
     "node": ">=22.18"
