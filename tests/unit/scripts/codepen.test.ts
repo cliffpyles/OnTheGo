@@ -62,8 +62,8 @@ describe('collectFiles', () => {
 });
 
 describe('planChanges', () => {
-  it('writes every file and deletes the others, keeping .codepen settings', () => {
-    expect(planChanges([{ path: '/a.html', content: 'a' }], ['/a.html', '/old.js', '/.codepen/pen.config.json', 'src/x.css'])).toEqual({
+  it('writes every file and deletes the others, keeping .codepen settings and the Prettier config', () => {
+    expect(planChanges([{ path: '/a.html', content: 'a' }], ['/a.html', '/old.js', '/.codepen/pen.config.json', '/prettier.config.json', 'src/x.css'])).toEqual({
       changes: [{ path: 'a.html', content: 'a' }, { path: 'old.js', delete: true }, { path: 'src/x.css', delete: true }],
       deleted: ['old.js', 'src/x.css']
     });

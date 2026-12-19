@@ -83,14 +83,19 @@ export function redact(text: string, secrets: string[]): string {
 /** Paths as CodePen returns them start with "/"; compare them without it. */
 const normalize = (path: string) => path.replace(/^\/+/, '');
 
+/** Files CodePen manages itself and adds back after every write; publishing never deletes them. */
+export const KEPT_FILES = ['prettier.config.json'];
+
 /**
  * The changes that make the Pen hold exactly `files`: writes for each, and
  * deletes for files the Pen has that `files` lacks. The Pen's own settings
- * under .codepen/ are left alone.
+ * under .codepen/, and the files in KEPT_FILES, are left alone.
  */
 export function planChanges(files: PenFile[], existing: string[]): { changes: FileChange[]; deleted: string[] } {
   const wanted = new Set(files.map((file) => normalize(file.path)));
-  const deleted = existing.map(normalize).filter((path) => !wanted.has(path) && !path.startsWith('.codepen/'));
+  const deleted = existing
+    .map(normalize)
+    .filter((path) => !wanted.has(path) && !path.startsWith('.codepen/') && !KEPT_FILES.includes(path));
   return {
     changes: [...files.map((file) => ({ path: normalize(file.path), content: file.content })), ...deleted.map((path) => ({ path, delete: true as const }))],
     deleted
