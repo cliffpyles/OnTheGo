@@ -20,7 +20,7 @@
     tools to load, and whether to open at startup. Add ?otg.open=1 to this page's
     URL to override from the page.
   -->
-  <script src="../dist/bootstrap.js?otg.tools=console,elements"></script>
+  <script src="../dist/bootstrap.js?otg.tools=console,elements,network"></script>
 </head>
 <body>
   <h1>OnTheGo demo</h1>
@@ -32,6 +32,7 @@
     <li>Third</li>
   </ul>
   <p><button id="err" type="button">Throw an error</button></p>
+  <p><button id="req" type="button">Send requests</button></p>
   <img src="does-not-exist.png" alt="" width="1" height="1">
 
   <script>
@@ -66,6 +67,18 @@
       // Uncaught error after load.
       missingFunction();
     }, 300);
+
+    // Requests made before the tools load are captured too.
+    fetch('sample.json').then(function (r) { return r.json(); }).then(function (data) { console.log('Loaded sample.json', data); });
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', 'sample.json?via=xhr');
+    xhr.send();
+
+    document.getElementById('req').addEventListener('click', function () {
+      fetch('sample.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hello: 'world' }) });
+      fetch('missing.json');
+      fetch('https://127.0.0.1:1/unreachable').catch(function () {});
+    });
 
     document.getElementById('err').addEventListener('click', function () {
       throw new TypeError('Clicked the error button');
