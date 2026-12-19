@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OnTheGo demo</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; }
+    /* Deliberately aggressive page styles, to show they don't reach OnTheGo. */
+    div { outline: 1px dashed #c33; }
+    button { background: hotpink; font-size: 30px; }
+  </style>
+  <!--
+    In a pen, this is the one script you add. Its URL carries the configuration:
+    tools to load, and whether to open at startup. Add ?otg.open=1 to this page's
+    URL to override from the page.
+  -->
+  <script src="../bootstrap.js?tools=console"></script>
+</head>
+<body>
+  <h1>OnTheGo demo</h1>
+  <p>Tap the floating button to open the tools. Everything below was logged by this page.</p>
+  <div id="app" class="card main">Some content</div>
+  <p><button id="err" type="button">Throw an error</button></p>
+  <img src="does-not-exist.png" alt="" width="1" height="1">
+
+  <script>
+    // These run before the tool files have loaded; bootstrap.js captures them.
+    console.log('Page script started at', new Date());
+    console.info('Info message with an object', { user: { name: 'Ada', roles: ['admin', 'dev'] }, count: 3 });
+    console.warn('A warning before tools loaded');
+    console.debug('Debug detail');
+    console.log('%cStyled %ctext', 'color: #c0f; font-weight: bold', 'color: teal');
+    console.log('%s is %d years old', 'Ada', 36.7);
+
+    console.group('Grouped work');
+    console.log('inside the group');
+    console.groupCollapsed('Collapsed child');
+    console.log('hidden until expanded');
+    console.groupEnd();
+    console.groupEnd();
+
+    console.table([{ id: 1, name: 'alpha', ok: true }, { id: 2, name: 'beta', ok: false }]);
+    console.log([1, 2, 3, 4, 5, 6, 7], new Map([['a', 1], ['b', { nested: true }]]), new Set([1, 'two']));
+    console.log(document.getElementById('app'));
+    console.count('clicks');
+    console.count('clicks');
+    console.assert(1 === 2, 'math is broken: %s', 'expected');
+
+    class Point { constructor(x, y) { this.x = x; this.y = y; } get length() { return Math.hypot(this.x, this.y); } }
+    console.log(new Point(3, 4));
+
+    Promise.reject(new Error('Rejected promise nobody handled'));
+
+    setTimeout(function () {
+      // Uncaught error after load.
+      missingFunction();
+    }, 300);
+
+    document.getElementById('err').addEventListener('click', function () {
+      throw new TypeError('Clicked the error button');
+    });
+  </script>
+</body>
+</html>
