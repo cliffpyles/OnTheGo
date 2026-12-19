@@ -210,6 +210,10 @@
       Promise.reject(new Error('Payment service unavailable'));
       done('console', 'Left a promise rejection unhandled.');
     },
+    'reload': function () {
+      console.log('Reloading at', new Date().toLocaleTimeString());
+      location.reload();
+    },
 
     'log-element': function () {
       console.log(document.getElementById('product'));
@@ -255,6 +259,22 @@
       controller.abort();
       done('network', 'Started a request and aborted it.');
     },
+    'websocket': function () {
+      if (socket && socket.readyState <= 1) {
+        socket.send(JSON.stringify({ type: 'ping', at: Date.now() }));
+        done('network', 'Sent another message on the open WebSocket.');
+        return;
+      }
+      socket = new WebSocket('wss://echo.websocket.org/');
+      socket.addEventListener('open', function () {
+        socket.send(JSON.stringify({ type: 'hello', from: 'OnTheGo demo' }));
+        socket.send('plain text works too');
+        done('network', 'Opened a WebSocket and sent two messages.');
+      });
+      socket.addEventListener('error', function () {
+        done('network', 'The echo server didn’t answer; the failed connection is in the log.');
+      });
+    },
 
     'add-to-cart': function () {
       var cart = shop.cart;
@@ -278,15 +298,122 @@
       renderReadouts();
       done('storage', 'Set the demo_consent cookie to "' + next + '".');
     },
+    'seed-idb': function () {
+      if (!window.indexedDB) {
+        done('storage', 'IndexedDB isn’t available here.');
+        return;
+      }
+      openShopDb(function (db) {
+        var tx = db.transaction('orders', 'readwrite');
+        var orders = tx.objectStore('orders');
+        var id = 'A-' + (1040 + Math.floor(Math.random() * 900));
+        orders.put({ id: id, customer: 'Ada', items: shop.cart.items, total: 12, status: 'paid' });
+        orders.put({ id: 'A-1001', customer: 'Grace', items: [{ sku: 'OTG-042', qty: 1 }], total: 12, status: 'shipped', placedAt: new Date() });
+        tx.oncomplete = function () {
+          db.close();
+          renderAsyncReadouts();
+          done('storage', 'Saved orders to the demo-shop database.');
+        };
+      });
+    },
+    'write-file': function () {
+      if (!navigator.storage || !navigator.storage.getDirectory) {
+        done('storage', 'This browser has no origin private file system.');
+        return;
+      }
+      if (!window.FileSystemFileHandle || !FileSystemFileHandle.prototype.createWritable) {
+        done('storage', 'This browser only writes these files from a worker. Files can still be viewed.');
+        return;
+      }
+      navigator.storage.getDirectory()
+        .then(function (root) { return root.getDirectoryHandle('receipts', { create: true }); })
+        .then(function (dir) { return dir.getFileHandle('receipt-' + Date.now() + '.json', { create: true }); })
+        .then(function (handle) { return handle.createWritable(); })
+        .then(function (writable) {
+          return writable.write(JSON.stringify({ customer: 'Ada', cart: shop.cart, printedAt: new Date() }, null, 2))
+            .then(function () { return writable.close(); });
+        })
+        .then(function () {
+          renderAsyncReadouts();
+          done('storage', 'Wrote a receipt to the origin private file system.');
+        })
+        .catch(function (err) { done('storage', 'Writing the file failed: ' + err.message); });
+    },
     'reset-storage': function () {
       localStorage.removeItem('demo:cart');
       localStorage.removeItem('demo:theme');
       sessionStorage.removeItem('demo:visits');
       document.cookie = 'demo_consent=; path=/; max-age=0';
+      if (window.indexedDB) indexedDB.deleteDatabase('demo-shop');
+      if (navigator.storage && navigator.storage.getDirectory) {
+        navigator.storage.getDirectory()
+          .then(function (root) { return root.removeEntry('receipts', { recursive: true }); })
+          .catch(function () {})
+          .then(renderAsyncReadouts);
+      }
       renderReadouts();
       done('storage', 'Removed the demo data.');
+    },
+
+    'worker-start': function () {
+      if (worker) worker.terminate();
+      worker = new Worker(URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' })), { name: 'primes' });
+      worker.onmessage = function (event) {
+        setText('[data-readout="answer"]', event.data.primes + ' primes below ' + event.data.below);
+      };
+      worker.onerror = function (event) {
+        event.preventDefault();
+        setText('[data-readout="worker"]', 'threw: ' + event.message);
+      };
+      worker.postMessage({ below: 10000 });
+      setText('[data-readout="worker"]', 'running');
+      done('workers', 'Started the primes worker and gave it a job.');
+    },
+    'worker-job': function () {
+      if (!worker) actions['worker-start']();
+      else worker.postMessage({ below: 1000 * (5 + Math.floor(Math.random() * 95)) });
+      done('workers', 'Sent the worker a job.');
+    },
+    'worker-throw': function () {
+      if (!worker) actions['worker-start']();
+      worker.postMessage({ below: -1 });
+      done('workers', 'Asked the worker for something it can’t do.');
+    },
+    'worker-stop': function () {
+      if (worker) worker.terminate();
+      worker = null;
+      setText('[data-readout="worker"]', 'stopped');
+      done('workers', 'Terminated the worker.');
     }
   };
+
+  var socket = null;
+  var worker = null;
+  var WORKER_SOURCE = [
+    'self.onmessage = function (event) {',
+    '  var below = event.data.below;',
+    "  if (!(below > 1)) throw new RangeError('Need a number above 1, got ' + below);",
+    "  console.log('Counting primes below', below);",
+    '  var sieve = new Uint8Array(below), count = 0;',
+    '  for (var i = 2; i < below; i++) {',
+    '    if (sieve[i]) continue;',
+    '    count++;',
+    '    for (var j = i * i; j < below; j += i) sieve[j] = 1;',
+    '  }',
+    "  console.info('Done:', { below: below, primes: count });",
+    '  postMessage({ below: below, primes: count });',
+    '};'
+  ].join('\n');
+
+  function openShopDb(then) {
+    var request = indexedDB.open('demo-shop', 1);
+    request.onupgradeneeded = function () {
+      var orders = request.result.createObjectStore('orders', { keyPath: 'id' });
+      orders.createIndex('byCustomer', 'customer');
+      request.result.createObjectStore('settings');
+    };
+    request.onsuccess = function () { then(request.result); };
+  }
 
   document.addEventListener('click', function (event) {
     var button = event.target.closest('[data-run]');
@@ -314,8 +441,46 @@
     setText('[data-live="scheme"]', dark.matches ? 'dark' : 'light');
   }
 
+  /** Counts orders and receipt files without creating the database or folder. */
+  function renderAsyncReadouts() {
+    if (window.indexedDB && indexedDB.databases) {
+      indexedDB.databases().then(function (dbs) {
+        if (!dbs.some(function (db) { return db.name === 'demo-shop'; })) {
+          setText('[data-readout="orders"]', 'none');
+          return;
+        }
+        openShopDb(function (db) {
+          var count = db.transaction('orders').objectStore('orders').count();
+          count.onsuccess = function () {
+            setText('[data-readout="orders"]', count.result + (count.result === 1 ? ' order' : ' orders'));
+            db.close();
+          };
+        });
+      });
+    }
+    if (navigator.storage && navigator.storage.getDirectory) {
+      navigator.storage.getDirectory()
+        .then(function (root) { return root.getDirectoryHandle('receipts'); })
+        .then(function (dir) {
+          var names = [];
+          var it = dir.keys();
+          function next() {
+            return it.next().then(function (step) {
+              if (step.done) return names;
+              names.push(step.value);
+              return next();
+            });
+          }
+          return next();
+        })
+        .then(function (names) { setText('[data-readout="files"]', names.length + (names.length === 1 ? ' file' : ' files')); })
+        .catch(function () { setText('[data-readout="files"]', 'none'); });
+    }
+  }
+
   // The Storage tool can change values at any time; follow it.
   setInterval(renderReadouts, 1000);
+  setInterval(renderAsyncReadouts, 3000);
   window.addEventListener('storage', renderReadouts);
   window.addEventListener('resize', renderLive);
   if (dark.addEventListener) dark.addEventListener('change', renderLive);
@@ -328,6 +493,7 @@
   if (!sessionStorage.getItem('demo:visits')) sessionStorage.setItem('demo:visits', '1');
   if (!localStorage.getItem('demo:theme')) localStorage.setItem('demo:theme', JSON.stringify({ mode: 'system', accent: '#2f5bea' }));
   renderReadouts();
+  renderAsyncReadouts();
   renderLive();
 
   var list = document.querySelector('[data-menu]');

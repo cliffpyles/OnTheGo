@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f7f5f2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Try OnTheGo: console, elements, network, storage, and device info for phones and tablets, from one script tag.">
+  <meta name="description" content="Try OnTheGo: console, elements, network, storage, workers, and device info for phones and tablets, from one script tag.">
   <title>OnTheGo: DevTools for your phone</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -18,7 +18,7 @@
     <div class="wrap">
       <p class="eyebrow"><span class="dot" aria-hidden="true"></span> <span data-status>Tools are off</span></p>
       <h1>DevTools for the phone in your hand.</h1>
-      <p class="lede">OnTheGo puts a console, an element inspector, a network log, storage, and device info inside the page, for browsers that have no DevTools of their own, such as iPhone and iPad Safari.</p>
+      <p class="lede">OnTheGo puts a console, an element inspector, a network log, storage, workers, and device info inside the page, for browsers that have no DevTools of their own, such as iPhone and iPad Safari.</p>
 
       <div class="cta" data-when="off">
         <a class="button primary big" href="?otg.tools" data-tools-link>Open the tools</a>
@@ -79,8 +79,9 @@
           <button class="button" type="button" data-run="log-styled">Styled text</button>
           <button class="button danger" type="button" data-run="throw">Throw an error</button>
           <button class="button danger" type="button" data-run="reject">Reject a promise</button>
+          <button class="button ghost" type="button" data-run="reload">Reload the page</button>
         </div>
-        <p class="tip">At the prompt, type <code>shop.cart</code> or <code>document.title = 'Hi'</code>. Messages from page load are already there.</p>
+        <p class="tip">At the prompt, type <code>shop.cart</code> or <code>document.title = 'Hi'</code>. Messages from page load are already there. Turn on <strong>Preserve log</strong>, then reload: the old messages stay, under a “Navigated to” line.</p>
         <a class="open-in" href="?otg.tools&amp;otg.open=console" data-tools-link data-open="console">Open in Console →</a>
       </article>
 
@@ -90,7 +91,7 @@
           <span class="icon" aria-hidden="true">&lt;/&gt;</span>
           <div>
             <h3>Elements</h3>
-            <p>The DOM tree, tap-to-pick, matched CSS rules, computed styles, and the box model.</p>
+            <p>The DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, and HTML editing.</p>
           </div>
         </header>
         <div class="specimen" aria-label="A product card to inspect">
@@ -104,7 +105,7 @@
             </div>
           </div>
         </div>
-        <p class="tip">Tap <strong>Pick</strong> in Elements, then tap the card. Its styles come from a class, an id, an inline custom property, a media query, <code>::before</code>, and an <code>!important</code> rule, so the cascade has something to show.</p>
+        <p class="tip">Tap <strong>Pick</strong> in Elements, then tap the card. Its styles come from a class, an id, an inline custom property, a media query, <code>::before</code>, and an <code>!important</code> rule, so the cascade has something to show. In <strong>Styles</strong>, tap a declaration to change it or uncheck it to turn it off; in <strong>HTML</strong>, hide the card, edit its markup, or delete it and undo.</p>
         <div class="actions">
           <button class="button" type="button" data-run="log-element">Log the card</button>
           <button class="button" type="button" data-run="restyle">Change its color</button>
@@ -118,7 +119,7 @@
           <span class="icon" aria-hidden="true">⇅</span>
           <div>
             <h3>Network</h3>
-            <p><code>fetch</code> and <code>XMLHttpRequest</code> with status, timing, headers, and JSON bodies.</p>
+            <p>Requests with headers and bodies, every file the page loads, replays, and WebSocket messages.</p>
           </div>
         </header>
         <div class="menu" aria-live="polite">
@@ -132,8 +133,9 @@
           <button class="button" type="button" data-run="not-found">404</button>
           <button class="button danger" type="button" data-run="offline">Network error</button>
           <button class="button" type="button" data-run="slow">Pending, then abort</button>
+          <button class="button" type="button" data-run="websocket">Open a WebSocket</button>
         </div>
-        <p class="tip">The menu above was fetched while the page loaded, before the tools did; it’s in the log too. This pen is static, so the POST gets an error response, but its body and headers are there to inspect.</p>
+        <p class="tip">The menu above was fetched while the page loaded, before the tools did; it’s in the log too, next to this page’s document, stylesheet, and script. This pen is static, so the POST gets an error response, but its body and headers are there to inspect; tap <strong>Replay</strong> or <strong>Edit and resend</strong> on it. The WebSocket talks to a public echo server: its messages are under <strong>WS</strong>, where you can send more.</p>
         <a class="open-in" href="?otg.tools&amp;otg.open=network" data-tools-link data-open="network">Open in Network →</a>
       </article>
 
@@ -143,22 +145,49 @@
           <span class="icon" aria-hidden="true">▤</span>
           <div>
             <h3>Storage</h3>
-            <p>View and edit local storage, session storage, and cookies.</p>
+            <p>Local and session storage, cookies, IndexedDB, and the origin private file system.</p>
           </div>
         </header>
         <dl class="readout">
           <div><dt>Cart <span class="muted">local</span></dt><dd data-readout="cart">empty</dd></div>
           <div><dt>Visits this session <span class="muted">session</span></dt><dd data-readout="visits">0</dd></div>
           <div><dt>Consent <span class="muted">cookie</span></dt><dd data-readout="consent">not set</dd></div>
+          <div><dt>Orders <span class="muted">IndexedDB</span></dt><dd data-readout="orders">–</dd></div>
+          <div><dt>Receipts <span class="muted">files</span></dt><dd data-readout="files">–</dd></div>
         </dl>
         <div class="actions">
           <button class="button" type="button" data-run="add-to-cart">Add to cart</button>
           <button class="button" type="button" data-run="visit">Count a visit</button>
           <button class="button" type="button" data-run="consent">Toggle the cookie</button>
+          <button class="button" type="button" data-run="seed-idb">Save orders to IndexedDB</button>
+          <button class="button" type="button" data-run="write-file">Write a receipt file</button>
           <button class="button ghost" type="button" data-run="reset-storage">Reset demo data</button>
         </div>
-        <p class="tip">Change a value in Storage and watch this card follow; change it here and Storage follows within a second. JSON values open as a tree.</p>
+        <p class="tip">Change a value in Storage and watch this card follow; change it here and Storage follows within a second. JSON values open as a tree. Under <strong>IndexedDB</strong>, open <code>demo-shop</code> to edit an order; under <strong>Files</strong>, open <code>receipts</code>.</p>
         <a class="open-in" href="?otg.tools&amp;otg.open=storage" data-tools-link data-open="storage">Open in Storage →</a>
+      </article>
+
+      <!-- Workers -->
+      <article class="card" id="workers" data-tool="workers">
+        <header class="card-head">
+          <span class="icon" aria-hidden="true">⚙</span>
+          <div>
+            <h3>Workers</h3>
+            <p>The page’s workers with their messages and errors, plus its service workers.</p>
+          </div>
+        </header>
+        <dl class="readout">
+          <div><dt>Prime worker</dt><dd data-readout="worker">not started</dd></div>
+          <div><dt>Last answer</dt><dd data-readout="answer">–</dd></div>
+        </dl>
+        <div class="actions">
+          <button class="button" type="button" data-run="worker-start">Start a worker</button>
+          <button class="button" type="button" data-run="worker-job">Send it a job</button>
+          <button class="button danger" type="button" data-run="worker-throw">Make it throw</button>
+          <button class="button ghost" type="button" data-run="worker-stop">Stop it</button>
+        </div>
+        <p class="tip">The worker counts primes and logs as it goes. Turn on <strong>Forward worker console</strong> in Workers, then start a new worker to see its logs in Console. Its uncaught errors show up there either way.</p>
+        <a class="open-in" href="?otg.tools&amp;otg.open=workers" data-tools-link data-open="workers">Open in Workers →</a>
       </article>
 
       <!-- Info -->
