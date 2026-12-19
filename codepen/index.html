@@ -100,12 +100,12 @@
             <div class="product-art" aria-hidden="true"></div>
             <div class="product-body">
               <h4 class="product-name">Pocket Inspector</h4>
-              <p class="product-meta"><span class="price">$12</span> · <span class="rating" aria-label="4.5 out of 5">★★★★½</span></p>
+              <p class="product-meta"><span class="price">$12</span> · <otg-rating class="rating" value="4.5" aria-label="4.5 out of 5"></otg-rating></p>
               <button class="button small" type="button" data-run="add-to-cart">Add to cart</button>
             </div>
           </div>
         </div>
-        <p class="tip">Tap <strong>Pick</strong> in Elements, then tap the card. Its styles come from a class, an id, an inline custom property, a media query, <code>::before</code>, and an <code>!important</code> rule, so the cascade has something to show. In <strong>Styles</strong>, tap a declaration to change it or uncheck it to turn it off; in <strong>HTML</strong>, hide the card, edit its markup, or delete it and undo.</p>
+        <p class="tip">Tap <strong>Pick</strong> in Elements, then tap the card. Its styles come from a class, an id, an inline custom property, a media query, <code>::before</code>, and an <code>!important</code> rule, so the cascade has something to show. The product name sets no color of its own: <strong>Styles</strong> shows where it comes from under <strong>Inherited from body</strong>, with <code>var(--text)</code> resolved, and <strong>Computed</strong> labels every value with its source. The stars are a custom element with a <code>#shadow-root</code> to expand in the tree. In <strong>Styles</strong>, tap a declaration to change it or uncheck it to turn it off; in <strong>HTML</strong>, hide the card, edit its markup, or delete it and undo.</p>
         <div class="actions">
           <button class="button" type="button" data-run="log-element">Log the card</button>
           <button class="button" type="button" data-run="restyle">Change its color</button>
@@ -126,16 +126,21 @@
           <p class="menu-title">Today’s menu <span class="muted" data-menu-source>loading…</span></p>
           <ul data-menu></ul>
         </div>
+        <dl class="readout">
+          <div><dt>Live price <span class="muted">EventSource</span></dt><dd data-readout="price">waiting for the service worker</dd></div>
+        </dl>
         <div class="actions">
           <button class="button" type="button" data-run="get-json">GET JSON</button>
           <button class="button" type="button" data-run="get-xhr">GET with XHR</button>
           <button class="button" type="button" data-run="post-json">POST an order</button>
+          <button class="button" type="button" data-run="slow-api">Slow response</button>
           <button class="button" type="button" data-run="not-found">404</button>
           <button class="button danger" type="button" data-run="offline">Network error</button>
           <button class="button" type="button" data-run="slow">Pending, then abort</button>
           <button class="button" type="button" data-run="websocket">Open a WebSocket</button>
+          <button class="button" type="button" data-run="events">Restart the price stream</button>
         </div>
-        <p class="tip">The menu above was fetched while the page loaded, before the tools did; it’s in the log too, next to this page’s document, stylesheet, and script. This pen is static, so the POST gets an error response, but its body and headers are there to inspect; tap <strong>Replay</strong> or <strong>Edit and resend</strong> on it. The WebSocket talks to a public echo server: its messages are under <strong>WS</strong>, where you can send more.</p>
+        <p class="tip">Everything on this page is already in the log, from before the tools loaded: the document, stylesheet, scripts, the menu fetch, a WebSocket to a public echo server, and a price stream over <strong>EventSource</strong>. The timeline at the top draws them all; drag across it to see one stretch of time. This Pen has no server, so its service worker answers <code>api/…</code>: <strong>POST an order</strong> gets a 201 with a JSON body, and <strong>Slow response</strong> waits, then arrives in pieces (lighter, then solid, on the timeline). Tap <strong>Replay</strong> or <strong>Edit and resend</strong> on a request, look under <strong>WS</strong> for the socket and the stream, and turn on <strong>Preserve log</strong> (the pin) before reloading to keep it all.</p>
         <a class="open-in" href="?otg.tools&amp;otg.open=network" data-tools-link data-open="network">Open in Network →</a>
       </article>
 
@@ -145,7 +150,7 @@
           <span class="icon" aria-hidden="true">▤</span>
           <div>
             <h3>Storage</h3>
-            <p>Local and session storage, cookies, IndexedDB, and the origin private file system.</p>
+            <p>Local and session storage, cookies, IndexedDB, and the origin private file system, all filled in as the page loads.</p>
           </div>
         </header>
         <dl class="readout">
@@ -173,20 +178,25 @@
           <span class="icon" aria-hidden="true">⚙</span>
           <div>
             <h3>Workers</h3>
-            <p>The page’s workers with their messages and errors, plus its service workers.</p>
+            <p>A dedicated worker, a shared worker, and a service worker, each with its state, console, messages, and source.</p>
           </div>
         </header>
         <dl class="readout">
-          <div><dt>Prime worker</dt><dd data-readout="worker">not started</dd></div>
+          <div><dt>Prime worker <span class="muted">dedicated</span></dt><dd data-readout="worker">starting</dd></div>
           <div><dt>Last answer</dt><dd data-readout="answer">–</dd></div>
+          <div><dt>Tab counter <span class="muted">shared</span></dt><dd data-readout="shared">starting</dd></div>
+          <div><dt>Fake API <span class="muted">service worker</span></dt><dd data-readout="sw">registering</dd></div>
         </dl>
         <div class="actions">
-          <button class="button" type="button" data-run="worker-start">Start a worker</button>
           <button class="button" type="button" data-run="worker-job">Send it a job</button>
+          <button class="button" type="button" data-run="worker-busy">Keep it busy</button>
           <button class="button danger" type="button" data-run="worker-throw">Make it throw</button>
           <button class="button ghost" type="button" data-run="worker-stop">Stop it</button>
+          <button class="button ghost" type="button" data-run="worker-start">Start it again</button>
+          <button class="button" type="button" data-run="shared-hello">Message the shared worker</button>
+          <button class="button" type="button" data-run="sw-message">Message the service worker</button>
         </div>
-        <p class="tip">The worker counts primes and logs as it goes. Turn on <strong>Forward worker console</strong> in Workers, then start a new worker to see its logs in Console. Its uncaught errors show up there either way.</p>
+        <p class="tip">Open the primes worker in Workers: it says whether it’s <strong>responsive</strong> or <strong>busy</strong>, shows its console output and messages, and reads its source. Tap <strong>Keep it busy</strong> and watch it go busy for three seconds. Open this page in a second tab and the shared worker counts both. The service worker serves the Network card’s <code>api/</code> requests; tap it under <strong>Service workers</strong> to see its state, its messages, and its source.</p>
         <a class="open-in" href="?otg.tools&amp;otg.open=workers" data-tools-link data-open="workers">Open in Workers →</a>
       </article>
 

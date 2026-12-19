@@ -239,12 +239,14 @@
       xhr.send();
     },
     'post-json': function () {
-      fetch('data/orders', {
+      fetch('api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Demo': 'onthego' },
         body: JSON.stringify({ customer: 'Ada', items: shop.cart.items, note: 'Extra hot' })
       })
-        .then(function (r) { done('network', 'Sent a POST; the static host answered ' + r.status + '.'); })
+        .then(function (r) {
+          done('network', r.status === 201 ? 'Placed an order; the service worker answered 201.' : 'Sent a POST; the host answered ' + r.status + ' (the service worker isn’t running yet).');
+        })
         .catch(function () { done('network', 'Sent a POST; it failed.'); });
     },
     'not-found': function () {
@@ -259,21 +261,25 @@
       controller.abort();
       done('network', 'Started a request and aborted it.');
     },
+    'slow-api': function () {
+      var started = Date.now();
+      fetch('api/slow?ms=1500')
+        .then(function (r) { return r.text().then(function (text) { return [r.status, text.length]; }); })
+        .then(function (result) {
+          done('network', 'A slow response: ' + result[0] + ', ' + result[1] + ' characters after ' + (Date.now() - started) + ' ms. See it on the timeline.');
+        })
+        .catch(function () { done('network', 'The slow request failed.'); });
+    },
+    'events': function () {
+      openEventStream(true);
+    },
     'websocket': function () {
       if (socket && socket.readyState <= 1) {
         socket.send(JSON.stringify({ type: 'ping', at: Date.now() }));
         done('network', 'Sent another message on the open WebSocket.');
         return;
       }
-      socket = new WebSocket('wss://echo.websocket.org/');
-      socket.addEventListener('open', function () {
-        socket.send(JSON.stringify({ type: 'hello', from: 'OnTheGo demo' }));
-        socket.send('plain text works too');
-        done('network', 'Opened a WebSocket and sent two messages.');
-      });
-      socket.addEventListener('error', function () {
-        done('network', 'The echo server didn’t answer; the failed connection is in the log.');
-      });
+      openSocket(true);
     },
 
     'add-to-cart': function () {
@@ -298,31 +304,32 @@
       renderReadouts();
       done('storage', 'Set the demo_consent cookie to "' + next + '".');
     },
-    'seed-idb': function () {
+    'seed-idb': function (quiet) {
       if (!window.indexedDB) {
-        done('storage', 'IndexedDB isn’t available here.');
+        if (!quiet) done('storage', 'IndexedDB isn’t available here.');
         return;
       }
       openShopDb(function (db) {
-        var tx = db.transaction('orders', 'readwrite');
+        var tx = db.transaction(['orders', 'settings'], 'readwrite');
         var orders = tx.objectStore('orders');
         var id = 'A-' + (1040 + Math.floor(Math.random() * 900));
         orders.put({ id: id, customer: 'Ada', items: shop.cart.items, total: 12, status: 'paid' });
         orders.put({ id: 'A-1001', customer: 'Grace', items: [{ sku: 'OTG-042', qty: 1 }], total: 12, status: 'shipped', placedAt: new Date() });
+        tx.objectStore('settings').put({ currency: 'USD', taxRate: 0.08 }, 'shop');
         tx.oncomplete = function () {
           db.close();
           renderAsyncReadouts();
-          done('storage', 'Saved orders to the demo-shop database.');
+          if (!quiet) done('storage', 'Saved orders to the demo-shop database.');
         };
       });
     },
-    'write-file': function () {
+    'write-file': function (quiet) {
       if (!navigator.storage || !navigator.storage.getDirectory) {
-        done('storage', 'This browser has no origin private file system.');
+        if (!quiet) done('storage', 'This browser has no origin private file system.');
         return;
       }
       if (!window.FileSystemFileHandle || !FileSystemFileHandle.prototype.createWritable) {
-        done('storage', 'This browser only writes these files from a worker. Files can still be viewed.');
+        if (!quiet) done('storage', 'This browser only writes these files from a worker. Files can still be viewed.');
         return;
       }
       navigator.storage.getDirectory()
@@ -335,9 +342,11 @@
         })
         .then(function () {
           renderAsyncReadouts();
-          done('storage', 'Wrote a receipt to the origin private file system.');
+          if (!quiet) done('storage', 'Wrote a receipt to the origin private file system.');
         })
-        .catch(function (err) { done('storage', 'Writing the file failed: ' + err.message); });
+        .catch(function (err) {
+          if (!quiet) done('storage', 'Writing the file failed: ' + err.message);
+        });
     },
     'reset-storage': function () {
       localStorage.removeItem('demo:cart');
@@ -356,18 +365,28 @@
     },
 
     'worker-start': function () {
-      if (worker) worker.terminate();
-      worker = new Worker(URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' })), { name: 'primes' });
-      worker.onmessage = function (event) {
-        setText('[data-readout="answer"]', event.data.primes + ' primes below ' + event.data.below);
-      };
-      worker.onerror = function (event) {
-        event.preventDefault();
-        setText('[data-readout="worker"]', 'threw: ' + event.message);
-      };
-      worker.postMessage({ below: 10000 });
-      setText('[data-readout="worker"]', 'running');
+      startWorker();
       done('workers', 'Started the primes worker and gave it a job.');
+    },
+    'worker-busy': function () {
+      if (!worker) startWorker();
+      worker.postMessage({ busy: 3000 });
+      setText('[data-readout="worker"]', 'busy for 3 s');
+      done('workers', 'Kept the worker busy for 3 seconds. Its page in Workers says so.');
+    },
+    'shared-hello': function () {
+      if (!shared) startShared();
+      shared.port.postMessage({ note: 'hi from a tab', at: Date.now() });
+      done('workers', 'Sent the shared worker a message.');
+    },
+    'sw-message': function () {
+      var target = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!target) {
+        done('workers', 'The service worker isn’t controlling this page yet. Reload, then try again.');
+        return;
+      }
+      target.postMessage({ type: 'ping', at: new Date().toISOString() });
+      done('workers', 'Sent the service worker a message; its answer is on its page in Workers.');
     },
     'worker-job': function () {
       if (!worker) actions['worker-start']();
@@ -388,22 +407,133 @@
   };
 
   var socket = null;
+  var socketPings = 0;
   var worker = null;
-  var WORKER_SOURCE = [
-    'self.onmessage = function (event) {',
-    '  var below = event.data.below;',
-    "  if (!(below > 1)) throw new RangeError('Need a number above 1, got ' + below);",
-    "  console.log('Counting primes below', below);",
-    '  var sieve = new Uint8Array(below), count = 0;',
-    '  for (var i = 2; i < below; i++) {',
-    '    if (sieve[i]) continue;',
-    '    count++;',
-    '    for (var j = i * i; j < below; j += i) sieve[j] = 1;',
-    '  }',
-    "  console.info('Done:', { below: below, primes: count });",
-    '  postMessage({ below: below, primes: count });',
-    '};'
-  ].join('\n');
+  var shared = null;
+  var stream = null;
+
+  function startWorker() {
+    if (worker) worker.terminate();
+    worker = new Worker('primes.js', { name: 'primes' });
+    worker.onmessage = function (event) {
+      var data = event.data;
+      if (data.type === 'primes') setText('[data-readout="answer"]', data.primes + ' primes below ' + data.below);
+      setText('[data-readout="worker"]', 'running · ' + data.jobs + (data.jobs === 1 ? ' job' : ' jobs') + ' done');
+    };
+    worker.onerror = function (event) {
+      event.preventDefault();
+      setText('[data-readout="worker"]', 'threw: ' + event.message);
+    };
+    worker.postMessage({ below: 10000 });
+    setText('[data-readout="worker"]', 'running');
+  }
+
+  function startShared() {
+    if (!window.SharedWorker) {
+      setText('[data-readout="shared"]', 'not supported here');
+      return;
+    }
+    try {
+      shared = new SharedWorker('shared.js', { name: 'tab-counter' });
+    } catch (err) {
+      setText('[data-readout="shared"]', 'couldn’t start');
+      return;
+    }
+    shared.port.onmessage = function (event) {
+      if (event.data.type === 'tabs') setText('[data-readout="shared"]', event.data.connections + (event.data.connections === 1 ? ' connection' : ' connections'));
+    };
+    shared.port.postMessage({ type: 'hello', page: document.title });
+  }
+
+  /** The service worker serves the demo's fake API (api/…) and answers messages. */
+  function startServiceWorker() {
+    var container = navigator.serviceWorker;
+    if (!container || !window.isSecureContext) {
+      setText('[data-readout="sw"]', 'not available here');
+      return;
+    }
+    container.addEventListener('message', function (event) {
+      if (event.data && event.data.type === 'pong') {
+        setText('[data-readout="sw"]', 'active · caches ' + event.data.cached.length + (event.data.cached.length === 1 ? ' file' : ' files'));
+        console.log('The service worker answered:', event.data);
+      }
+    });
+    container.addEventListener('controllerchange', function () {
+      setText('[data-readout="sw"]', 'active · controls this page');
+      openEventStream(false);
+    });
+    container.register('sw.js').then(function (registration) {
+      var worker = registration.installing || registration.waiting || registration.active;
+      console.info('Service worker registered for', registration.scope, worker ? '(' + worker.state + ')' : '');
+      if (container.controller) {
+        setText('[data-readout="sw"]', 'active · controls this page');
+        openEventStream(false);
+      } else {
+        setText('[data-readout="sw"]', worker ? worker.state : 'registered');
+      }
+    }).catch(function (err) {
+      setText('[data-readout="sw"]', 'couldn’t register');
+      console.warn('The service worker couldn’t be registered, so the api/ requests will fail:', err.message);
+    });
+  }
+
+  /** Price updates over EventSource, served by the service worker. */
+  function openEventStream(tell) {
+    if (!window.EventSource) return;
+    if (stream && stream.readyState !== 2) stream.close();
+    stream = new EventSource('api/events');
+    stream.addEventListener('price', function (event) {
+      var data = JSON.parse(event.data);
+      setText('[data-readout="price"]', '$' + data.price.toFixed(2) + ' (update ' + event.lastEventId + ')');
+    });
+    stream.addEventListener('error', function () {
+      if (stream.readyState === 2) setText('[data-readout="price"]', 'stream closed');
+    });
+    if (tell) done('network', 'Opened the price stream; its events are under WS.');
+  }
+
+  /** A WebSocket to a public echo server, pinged a few times so there are messages both ways. */
+  function openSocket(tell) {
+    socket = new WebSocket('wss://echo.websocket.org/');
+    socketPings = 0;
+    socket.addEventListener('open', function () {
+      socket.send(JSON.stringify({ type: 'hello', from: 'OnTheGo demo' }));
+      socket.send('plain text works too');
+      if (tell) done('network', 'Opened a WebSocket and sent two messages.');
+      var timer = setInterval(function () {
+        if (!socket || socket.readyState !== 1 || ++socketPings > 5) {
+          clearInterval(timer);
+          return;
+        }
+        socket.send(JSON.stringify({ type: 'ping', n: socketPings, at: Date.now() }));
+      }, 4000);
+    });
+    socket.addEventListener('error', function () {
+      if (tell) done('network', 'The echo server didn’t answer; the failed connection is in the log.');
+    });
+  }
+
+  /** <otg-rating value="4.5">: stars drawn inside an open shadow root, for the Elements tree. */
+  function defineRating() {
+    if (!window.customElements || customElements.get('otg-rating')) return;
+    customElements.define('otg-rating', class extends HTMLElement {
+      connectedCallback() {
+        if (this.shadowRoot) return;
+        var value = Number(this.getAttribute('value')) || 0;
+        var root = this.attachShadow({ mode: 'open' });
+        var style = document.createElement('style');
+        style.textContent = ':host { display: inline-flex; gap: 1px; color: var(--accent, #e4572e); } ' +
+          '.star { font-size: 14px; } .star.off { opacity: .3; } .half { position: relative; }';
+        root.appendChild(style);
+        for (var i = 1; i <= 5; i++) {
+          var star = document.createElement('span');
+          star.className = 'star' + (value >= i ? '' : value >= i - 0.5 ? ' half' : ' off');
+          star.textContent = value >= i - 0.5 ? '★' : '☆';
+          root.appendChild(star);
+        }
+      }
+    });
+  }
 
   function openShopDb(then) {
     var request = indexedDB.open('demo-shop', 1);
@@ -419,7 +549,7 @@
     var button = event.target.closest('[data-run]');
     if (!button) return;
     var action = actions[button.getAttribute('data-run')];
-    if (action) action();
+    if (action) action(false);
   });
 
   // ---------------------------------------------------------------------------
@@ -490,8 +620,34 @@
   // ---------------------------------------------------------------------------
 
   console.log('Demo page started', { tools: toolsOn ? otg.tools().map(function (t) { return t.id; }) : 'off', at: new Date() });
-  if (!sessionStorage.getItem('demo:visits')) sessionStorage.setItem('demo:visits', '1');
+  console.debug('Feature flags', { newCheckout: true, loyalty: false, experiments: ['menu-v2'] });
+  console.warn('This Pen has no server: the api/ requests are answered by its service worker.');
+  sessionStorage.setItem('demo:visits', String(Number(sessionStorage.getItem('demo:visits') || 0) + 1));
+  sessionStorage.setItem('demo:lastPage', JSON.stringify({ url: location.pathname, at: new Date().toISOString() }));
   if (!localStorage.getItem('demo:theme')) localStorage.setItem('demo:theme', JSON.stringify({ mode: 'system', accent: '#2f5bea' }));
+  if (!localStorage.getItem('demo:cart')) {
+    localStorage.setItem('demo:cart', JSON.stringify({ items: [{ sku: 'OTG-042', name: 'Pocket Inspector', price: 12, qty: 1 }], updatedAt: new Date().toISOString() }));
+  }
+  if (!cookie('demo_consent')) document.cookie = 'demo_consent=yes; path=/; max-age=31536000; samesite=lax';
+  document.cookie = 'demo_last_visit=' + encodeURIComponent(new Date().toISOString()) + '; path=/; max-age=86400; samesite=lax';
+
+  // Seed IndexedDB and the private file system the first time, so Storage has something to open.
+  if (window.indexedDB && indexedDB.databases) {
+    indexedDB.databases().then(function (dbs) {
+      if (!dbs.some(function (db) { return db.name === 'demo-shop'; })) actions['seed-idb'](true);
+    });
+  }
+  if (navigator.storage && navigator.storage.getDirectory) {
+    navigator.storage.getDirectory()
+      .then(function (root) { return root.getDirectoryHandle('receipts'); })
+      .catch(function () { actions['write-file'](true); });
+  }
+
+  startServiceWorker();
+  startWorker();
+  startShared();
+  if (window.WebSocket) openSocket(false);
+  defineRating();
   renderReadouts();
   renderAsyncReadouts();
   renderLive();
