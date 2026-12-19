@@ -30,7 +30,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
 - **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads.
-- **Storage**: view, edit, add, and delete local storage, session storage, and cookies.
+- **Storage**: view, edit, add, and delete local storage, session storage, cookies, and IndexedDB records.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
@@ -204,12 +204,19 @@ Requests are captured only when `network` is one of the tools you choose. That k
 
 ### Storage
 
-Lists and edits the page's **Local** storage, **Session** storage, and **Cookies**.
+Lists and edits the page's **Local** storage, **Session** storage, **Cookies**, and **IndexedDB** databases.
 
 - Each row shows the key, its size in characters, and the start of the value. Filter by key or value.
 - Tap an item to see its value. JSON values are shown as an expandable tree, with a **Raw** view. Edit the value or the key and tap **Save**, or tap **Delete**.
 - **Add** creates an item. **Clear** removes every item in the current area after a second tap.
 - The list re-reads storage every second while the tab is open, so it follows changes the page makes.
+
+**IndexedDB** lists the page's databases, then each database's object stores (with their record counts, key paths, and indexes), then a store's records, 50 at a time with **Load more**.
+
+- Tap a record to see its key and value as an expandable tree. Values made of plain JSON can be edited as JSON and saved; changing the key in a value moves the record. **Delete** removes a record after a second tap.
+- **Add** creates a record, taking its key from the value's key path or from the key you type (or a generated one, for auto-increment stores). **Clear** empties a store, and **Delete database** removes a whole database, each after a second tap.
+- Tap **↻** to re-read, since IndexedDB doesn't announce changes. OnTheGo opens a database only for as long as each read or write takes, so it never blocks the page from upgrading it.
+- Browsers that can't list databases (older Firefox) let you open one by name.
 
 OnTheGo keeps its own settings in local storage under keys that start with `onthego:`. They're left out of the list and kept when you clear; the summary says how many are hidden.
 

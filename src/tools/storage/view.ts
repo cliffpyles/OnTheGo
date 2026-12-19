@@ -2,6 +2,7 @@ import { h, span, truncate } from '../../shared/dom.ts';
 import { parseJson } from '../../shared/json.ts';
 import type { MountedContext } from '../../types.ts';
 import type { AreaId, StorageArea, StorageItem } from './areas.ts';
+import type { Pane, PaneView } from './pane.ts';
 import { CSS } from './styles.ts';
 
 /** How often the open tab re-reads storage, in milliseconds. Pages change it without events. */
@@ -36,14 +37,18 @@ export function createStorageView(
   container: HTMLElement,
   ctx: MountedContext,
   areas: StorageArea[],
-  options: { interval?: number } = {}
+  options: { interval?: number; panes?: Pane[] } = {}
 ): StorageView {
+  const panes = options.panes ?? [];
   const { ui, settings } = ctx;
   ui.addStyle(CSS, 'tool:storage');
   const interval = options.interval ?? REFRESH_INTERVAL;
 
   const saved = settings.get<string>('area', areas[0]?.id ?? 'local');
   let area = areas.find((a) => a.id === saved) ?? (areas[0] as StorageArea);
+  /** The IndexedDB or Files pane, when one of those chips is chosen. */
+  let pane: { id: string; view: PaneView } | null = null;
+  const paneHost = h('div', { class: 'sto-pane-host', hidden: true });
   let items: StorageItem[] = [];
   let lastSignature = '';
   let text = '';
@@ -56,12 +61,17 @@ export function createStorageView(
   // Layout
   // ---------------------------------------------------------------------------
 
-  const chips = areas.map((entry) =>
-    h('button', {
-      class: 'sto-chip', type: 'button', 'data-area': entry.id, 'aria-pressed': String(entry === area),
-      onclick: () => selectArea(entry.id)
-    }, entry.id === 'local' ? 'Local' : entry.id === 'session' ? 'Session' : 'Cookies')
-  );
+  const chips = [
+    ...areas.map((entry) =>
+      h('button', {
+        class: 'sto-chip', type: 'button', 'data-area': entry.id, 'aria-pressed': String(entry === area),
+        onclick: () => selectArea(entry.id)
+      }, entry.id === 'local' ? 'Local' : entry.id === 'session' ? 'Session' : 'Cookies')),
+    ...panes.map((entry) =>
+      h('button', {
+        class: 'sto-chip', type: 'button', 'data-area': entry.id, 'aria-pressed': 'false', onclick: () => selectPane(entry)
+      }, entry.label))
+  ];
   const filterInput = h('input', {
     class: 'sto-filter', type: 'search', placeholder: 'Filter keys and values', 'aria-label': 'Filter items', ...PLAIN_INPUT
   }) as HTMLInputElement;
@@ -72,8 +82,8 @@ export function createStorageView(
   const addButton = h('button', { class: 'sto-btn sto-add', type: 'button', onclick: () => openDetail({ mode: 'new' }) }, 'Add');
   const clearButton = h('button', { class: 'sto-btn sto-clear', type: 'button', onclick: () => clearClicked() }, 'Clear');
   // Two rows, so the filter and buttons stay in view on a narrow phone.
+  const areasRow = h('div', { class: 'sto-toolbar sto-areas' }, [h('div', { class: 'sto-row-areas' }, chips)]);
   const toolbar = h('div', { class: 'sto-toolbar' }, [
-    h('div', { class: 'sto-row-areas' }, chips),
     h('div', { class: 'sto-row-actions' }, [filterInput, addButton, clearButton])
   ]);
   const summary = h('div', { class: 'sto-summary', role: 'status' });
@@ -81,7 +91,7 @@ export function createStorageView(
   const list = h('div', { class: 'sto-list' });
   const listView = h('div', { class: 'sto', 'data-view': 'list' }, [toolbar, summary, notice, list]);
   const detailView = h('div', { class: 'sto-detail', 'data-view': 'detail', hidden: true });
-  const root = h('div', { class: 'sto' }, [listView, detailView]);
+  const root = h('div', { class: 'sto' }, [areasRow, listView, detailView, paneHost]);
   container.appendChild(root);
 
   list.addEventListener('click', (event) => {
@@ -107,6 +117,7 @@ export function createStorageView(
   }
 
   function refresh(): void {
+    if (pane) return;
     const before = lastSignature;
     read();
     if (lastSignature === before) return;
@@ -114,10 +125,34 @@ export function createStorageView(
     if (detail) renderDetail();
   }
 
+  function pressChip(id: string): void {
+    for (const chip of chips) chip.setAttribute('aria-pressed', String(chip.dataset.area === id));
+  }
+
+  function closePane(): void {
+    pane?.view.destroy();
+    pane = null;
+    paneHost.hidden = true;
+  }
+
+  function selectPane(entry: Pane): void {
+    settings.set('area', entry.id);
+    pressChip(entry.id);
+    resetConfirm();
+    detail = null;
+    closePane();
+    listView.hidden = true;
+    detailView.hidden = true;
+    paneHost.hidden = false;
+    pane = { id: entry.id, view: entry.mount(paneHost) };
+    pane.view.show();
+  }
+
   function selectArea(id: AreaId): void {
+    closePane();
     area = areas.find((a) => a.id === id) as StorageArea;
     settings.set('area', id);
-    for (const chip of chips) chip.setAttribute('aria-pressed', String(chip.dataset.area === id));
+    pressChip(id);
     resetConfirm();
     detail = null;
     showList();
@@ -209,6 +244,7 @@ export function createStorageView(
   function showList(): void {
     detailView.hidden = true;
     listView.hidden = false;
+    areasRow.hidden = false;
   }
 
   function openDetail(next: Detail): void {
@@ -216,6 +252,7 @@ export function createStorageView(
     detail = next;
     raw = false;
     listView.hidden = true;
+    areasRow.hidden = true;
     detailView.hidden = false;
     renderDetail(true);
   }
@@ -352,6 +389,10 @@ export function createStorageView(
   // ---------------------------------------------------------------------------
 
   function show(): void {
+    if (pane) {
+      pane.view.show();
+      return;
+    }
     refresh();
     if (!timer && interval > 0) timer = setInterval(refresh, interval);
   }
@@ -363,6 +404,8 @@ export function createStorageView(
 
   read();
   renderList();
+  const savedPane = panes.find((p) => p.id === saved);
+  if (savedPane) selectPane(savedPane);
 
   return {
     refresh,
@@ -370,6 +413,7 @@ export function createStorageView(
     hide,
     destroy() {
       hide();
+      closePane();
       resetConfirm();
       root.remove();
     }

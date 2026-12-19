@@ -1,9 +1,11 @@
 /** Styles for the storage tool (added to the wrapper's shadow root). */
 export const CSS = `
   .sto { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .sto[hidden], .sto-detail[hidden] { display: none; }
+  .sto[hidden], .sto-detail[hidden], .sto-toolbar[hidden], .sto-pane-host[hidden] { display: none; }
   .sto-toolbar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   .sto-row-areas, .sto-row-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .sto-row-areas { overflow-x: auto; scrollbar-width: none; }
+  .sto-row-areas::-webkit-scrollbar { display: none; }
   .sto-filter {
     flex: 1 0 120px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px;
     border: 1px solid var(--border); background: var(--bg2); color: var(--fg);
@@ -65,4 +67,30 @@ export const CSS = `
   .sto-actions { display: flex; gap: 8px; padding: 6px 10px 2px; }
   .sto-status { padding: 4px 10px; font-size: 12px; color: var(--muted); }
   .sto-status:empty { display: none; }
+
+  .sto-pane-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .sto-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .sto-pane-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .sto-crumbs {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none;
+    font-family: var(--mono); font-size: 12px;
+  }
+  .sto-crumbs::-webkit-scrollbar { display: none; }
+  .sto-crumb {
+    flex: none; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 6px;
+    border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; cursor: pointer;
+  }
+  .sto-crumb.current { color: var(--fg); font-weight: 600; cursor: default; }
+  .sto-crumb-sep { flex: none; color: var(--muted); }
+  .sto-refresh { width: 32px; padding: 0; }
+  .sto-pane-body {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    font-family: var(--mono); font-size: 12px;
+  }
+  .sto-pane-body .sto-note { padding: 10px; font-size: 12px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .sto-pad { padding: 6px 10px; }
+  .sto-open-db { display: flex; gap: 6px; padding: 6px 10px; }
+  .sto-open-db .sto-input { flex: 1; min-width: 0; padding: 6px 10px; }
+  .sto-btn.confirm { background: var(--err-bg); border-color: var(--err-border); color: var(--err-fg); }
+  .sto-preview-img { display: block; max-width: calc(100% - 20px); max-height: 50vh; margin: 4px 10px; border-radius: 6px; background: var(--bg2); }
 `;

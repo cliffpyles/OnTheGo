@@ -1,9 +1,19 @@
 /*!
- * OnTheGo tool: Storage. Lists and edits localStorage, sessionStorage, and
- * the cookies JavaScript can read.
+ * OnTheGo tool: Storage. Lists and edits localStorage, sessionStorage, the
+ * cookies JavaScript can read, and IndexedDB.
  */
 import { createCookieArea, createWebStorageArea } from './areas.ts';
+import { createIndexedDbPane } from './idb-view.ts';
 import { createStorageView, type StorageView } from './view.ts';
+
+/** window.indexedDB, or undefined where reading it throws (some sandboxed frames). */
+function indexedDbFactory(): IDBFactory | undefined {
+  try {
+    return window.indexedDB;
+  } catch {
+    return undefined;
+  }
+}
 
 const otg = window.OnTheGo;
 if (!otg || !otg.__bootstrapped) {
@@ -20,7 +30,11 @@ if (!otg || !otg.__bootstrapped) {
         createWebStorageArea(window, 'localStorage', { hiddenPrefix }),
         createWebStorageArea(window, 'sessionStorage', { hiddenPrefix }),
         createCookieArea(document, location)
-      ]);
+      ], {
+        panes: [
+          { id: 'indexeddb', label: 'IndexedDB', mount: (host) => createIndexedDbPane(host, ctx.ui, indexedDbFactory()) }
+        ]
+      });
     },
     show() {
       view?.show();

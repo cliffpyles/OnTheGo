@@ -38,7 +38,7 @@ describe('storage entry', () => {
     ui.open();
     const keys = () => Array.from(ui.root.querySelectorAll('.sto-row .sto-key')).map((n) => n.textContent);
     expect(keys()).toEqual(['page']);
-    expect(ui.root.querySelectorAll('.sto-chip')).toHaveLength(3);
+    expect(ui.root.querySelectorAll('.sto-chip')).toHaveLength(4);
     localStorage.setItem('later', '1');
     vi.advanceTimersByTime(1000);
     expect(keys()).toEqual(['later', 'page']);
@@ -47,4 +47,23 @@ describe('storage entry', () => {
     vi.advanceTimersByTime(3000);
     expect(keys()).toEqual(['later', 'page']);
   });
+
+  it('opens the IndexedDB pane, and copes when IndexedDB can’t be reached', async () => {
+    const { win } = fakeWindow({ href: 'https://pen.example/p?otg.tools=storage' });
+    const otg = start({ win, script: null, load: false });
+    window.OnTheGo = otg;
+    const ui = createShell(otg, window);
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+    Object.defineProperty(window, 'indexedDB', { configurable: true, get: () => { throw new Error('SecurityError'); } });
+    try {
+      await import('../../../src/tools/storage/index.ts');
+      ui.open();
+      (ui.root.querySelector('.sto-chip[data-area="indexeddb"]') as HTMLElement).click();
+      expect(ui.root.querySelector('.sto-pane-body')?.textContent).toBe('IndexedDB isn’t available on this page.');
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'indexedDB', descriptor);
+      else delete (window as { indexedDB?: unknown }).indexedDB;
+    }
+  });
 });
+
