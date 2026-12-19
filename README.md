@@ -30,7 +30,7 @@ OnTheGo adds a touch-friendly panel to any page with one script tag. It was buil
 - **Console**: `console` output, uncaught errors, unhandled rejections, and failed resource loads, plus a JavaScript prompt that runs code in the page.
 - **Elements**: a DOM tree, tap-to-pick, editable CSS rules, computed styles, the box model, editable attributes, and HTML editing.
 - **Network**: `fetch` and `XMLHttpRequest` requests with status, timing, headers, and bodies, WebSocket and EventSource messages, and every file the page loads.
-- **Storage**: view, edit, add, and delete local storage, session storage, cookies, and IndexedDB records.
+- **Storage**: view, edit, add, and delete local storage, session storage, cookies, IndexedDB records, and files in the origin private file system.
 - **Info**: the page, viewport, browser, preferences, and performance at a glance, copyable as text for bug reports.
 - **Captures from the start**: console output, errors, and requests are recorded before the panel loads, so nothing that happens during page load is missed.
 - **Built for touch**: a draggable launcher, and a resizable bottom sheet that stays above the on-screen keyboard.
@@ -204,7 +204,7 @@ Requests are captured only when `network` is one of the tools you choose. That k
 
 ### Storage
 
-Lists and edits the page's **Local** storage, **Session** storage, **Cookies**, and **IndexedDB** databases.
+Lists and edits the page's **Local** storage, **Session** storage, **Cookies**, **IndexedDB** databases, and **Files** in the origin private file system.
 
 - Each row shows the key, its size in characters, and the start of the value. Filter by key or value.
 - Tap an item to see its value. JSON values are shown as an expandable tree, with a **Raw** view. Edit the value or the key and tap **Save**, or tap **Delete**.
@@ -217,6 +217,13 @@ Lists and edits the page's **Local** storage, **Session** storage, **Cookies**, 
 - **Add** creates a record, taking its key from the value's key path or from the key you type (or a generated one, for auto-increment stores). **Clear** empties a store, and **Delete database** removes a whole database, each after a second tap.
 - Tap **↻** to re-read, since IndexedDB doesn't announce changes. OnTheGo opens a database only for as long as each read or write takes, so it never blocks the page from upgrading it.
 - Browsers that can't list databases (older Firefox) let you open one by name.
+
+**Files** browses the origin private file system (`navigator.storage.getDirectory()`), the files a page keeps for itself.
+
+- Folders are listed first, then files with their size, type, and modification time. The summary totals the folder's contents.
+- Tap a file to see its details. Text files up to 1 MB are shown, and images are previewed. **Download** saves a copy, and **Delete** removes it after a second tap.
+- Text files can be edited and saved where the browser lets pages write them (`createWritable`). Safari only allows writing from workers, so there they're read-only.
+- **New folder** and **New file** create entries, and **Delete folder** removes a folder and everything in it after a second tap.
 
 OnTheGo keeps its own settings in local storage under keys that start with `onthego:`. They're left out of the list and kept when you clear; the summary says how many are hidden.
 

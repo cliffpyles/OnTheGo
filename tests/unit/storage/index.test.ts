@@ -38,7 +38,7 @@ describe('storage entry', () => {
     ui.open();
     const keys = () => Array.from(ui.root.querySelectorAll('.sto-row .sto-key')).map((n) => n.textContent);
     expect(keys()).toEqual(['page']);
-    expect(ui.root.querySelectorAll('.sto-chip')).toHaveLength(4);
+    expect(ui.root.querySelectorAll('.sto-chip')).toHaveLength(5);
     localStorage.setItem('later', '1');
     vi.advanceTimersByTime(1000);
     expect(keys()).toEqual(['later', 'page']);
@@ -60,6 +60,8 @@ describe('storage entry', () => {
       ui.open();
       (ui.root.querySelector('.sto-chip[data-area="indexeddb"]') as HTMLElement).click();
       expect(ui.root.querySelector('.sto-pane-body')?.textContent).toBe('IndexedDB isn’t available on this page.');
+      (ui.root.querySelector('.sto-chip[data-area="opfs"]') as HTMLElement).click();
+      await vi.waitFor(() => expect(ui.root.querySelector('.sto-pane-body')?.textContent).toBe('This browser doesn’t support the origin private file system.'));
     } finally {
       if (descriptor) Object.defineProperty(window, 'indexedDB', descriptor);
       else delete (window as { indexedDB?: unknown }).indexedDB;

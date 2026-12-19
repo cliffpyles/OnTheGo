@@ -1,9 +1,10 @@
 /*!
  * OnTheGo tool: Storage. Lists and edits localStorage, sessionStorage, the
- * cookies JavaScript can read, and IndexedDB.
+ * cookies JavaScript can read, IndexedDB, and the origin private file system.
  */
 import { createCookieArea, createWebStorageArea } from './areas.ts';
 import { createIndexedDbPane } from './idb-view.ts';
+import { createFilesPane, defaultFilesOptions } from './opfs-view.ts';
 import { createStorageView, type StorageView } from './view.ts';
 
 /** window.indexedDB, or undefined where reading it throws (some sandboxed frames). */
@@ -32,7 +33,8 @@ if (!otg || !otg.__bootstrapped) {
         createCookieArea(document, location)
       ], {
         panes: [
-          { id: 'indexeddb', label: 'IndexedDB', mount: (host) => createIndexedDbPane(host, ctx.ui, indexedDbFactory()) }
+          { id: 'indexeddb', label: 'IndexedDB', mount: (host) => createIndexedDbPane(host, ctx.ui, indexedDbFactory()) },
+          { id: 'opfs', label: 'Files', mount: (host) => createFilesPane(host, defaultFilesOptions(window)) }
         ]
       });
     },
